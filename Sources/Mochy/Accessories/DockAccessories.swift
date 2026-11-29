@@ -427,7 +427,7 @@ final class AccessoryChrome {
             host(view, in: panel, card: false)
             let x = clampX(clampX(alignedRightX(width), width: width) + shiftRight, width: width)
             panel.setFrame(NSRect(x: x, y: y, width: width, height: panelH), display: true)
-            panel.orderFrontRegardless()
+            presentOnEverySpace(panel)
         }
 
         if model.prefs.dockAudio, let name = audio.connectedName {
@@ -443,7 +443,7 @@ final class AccessoryChrome {
             ).environment(\.colorScheme, .dark), in: panel, card: false)
             let x = clampX(clampX(alignedLeftX, width: chipW) + shiftLeft, width: chipW)
             panel.setFrame(NSRect(x: x, y: y, width: chipW, height: panelH), display: true)
-            panel.orderFrontRegardless()
+            presentOnEverySpace(panel)
         } else {
             leftPanel?.orderOut(nil)
             leftPanel = nil
@@ -458,7 +458,7 @@ final class AccessoryChrome {
         host(AudioConnectBanner(name: name, airPods: audio.isAirPods).environment(\.colorScheme, .dark), in: panel)
         let y = (leftPanel?.frame.maxY ?? vis.minY) + 10
         panel.setFrameOrigin(NSPoint(x: vis.minX + 14, y: y))
-        panel.orderFrontRegardless()
+        presentOnEverySpace(panel, force: true)
         bannerWork?.cancel()
         let work = DispatchWorkItem { [weak self] in
             self?.banner?.orderOut(nil)
@@ -505,7 +505,7 @@ final class AccessoryChrome {
         } else {
             panel.center()
         }
-        panel.orderFrontRegardless()
+        presentOnEverySpace(panel, force: true)
         panel.makeKey()
         if kind == .clipboard { NSApp.activate(ignoringOtherApps: true) }
         installOutside()
@@ -545,9 +545,8 @@ final class AccessoryChrome {
             guard let panel else { continue }
             (panel as? AccessoryPanel)?.acceptsKey = false
             panel.makeFirstResponder(nil)
-            guard panel.isKeyWindow else { continue }
-            panel.orderOut(nil)
-            panel.orderFrontRegardless()
+            if panel.isKeyWindow { panel.resignKey() }
+            presentOnEverySpace(panel)
         }
     }
 
@@ -569,6 +568,25 @@ final class AccessoryChrome {
         }
         armOutside = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: work)
+    }
+
+    /// Keep a dock panel on every desktop. Ordering it forward on every update was pinning it to one Space after a few hours.
+    private func presentOnEverySpace(_ panel: NSPanel, force: Bool = false) {
+        let behavior: NSWindow.CollectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
+        panel.collectionBehavior = behavior
+        if force || !panel.isVisible {
+            panel.orderFrontRegardless()
+        }
+        guard panel.isVisible, !panel.isOnActiveSpace else { return }
+        let stuck = panel
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak stuck] in
+            MainActor.assumeIsolated {
+                guard let stuck, stuck.isVisible, !stuck.isOnActiveSpace else { return }
+                stuck.collectionBehavior = []
+                stuck.collectionBehavior = behavior
+                stuck.orderFrontRegardless()
+            }
+        }
     }
 
     private func reuse(_ slot: inout NSPanel?, size: CGSize) -> NSPanel {

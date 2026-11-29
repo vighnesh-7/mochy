@@ -36,6 +36,7 @@ final class IslandController {
     /// Window-list scans are expensive. Reuse the last answer until the pointer nears the notch or a space changes.
     private var fullscreenCached = false
     private var fullscreenChecked = Date.distantPast
+    private var rejoinWork: DispatchWorkItem?
 
     init(model: AppModel) {
         self.model = model
@@ -87,22 +88,38 @@ final class IslandController {
         let frame = target.frame
         panel.setFrame(NSRect(x: frame.midX - Self.canvas.width / 2, y: frame.maxY - Self.canvas.height, width: Self.canvas.width, height: Self.canvas.height), display: true)
         applyFullscreen()
-        if !hiddenForFullscreen { showOnActiveSpace() }
+        if !hiddenForFullscreen { showOnEverySpace() }
     }
 
-    /// Joining every Space is not enough after the panel has been ordered out. Move it onto the Space now showing, then join the rest again.
+    /// Stay on every desktop. `moveToActiveSpace` pins the panel to one Space, which is why a later desktop switch left it behind until relaunch.
     private static let spaceBehavior: NSWindow.CollectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
 
-    private func showOnActiveSpace() {
+    private func showOnEverySpace(force: Bool = false) {
         guard !hiddenForFullscreen else {
             panel.ignoresMouseEvents = true
             panel.orderOut(nil)
             return
         }
-        panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary, .stationary]
-        panel.orderFrontRegardless()
         panel.collectionBehavior = Self.spaceBehavior
+        if force || !panel.isVisible {
+            panel.orderFrontRegardless()
+        }
+        if panel.isVisible, !panel.isOnActiveSpace { rejoinEverySpace() }
         updateClickThrough(NSEvent.mouseLocation)
+    }
+
+    /// WindowServer sometimes binds a long-lived panel to one Space. Wait until the switch finishes, then restore all-space membership only if it is still missing.
+    private func rejoinEverySpace() {
+        rejoinWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, !self.hiddenForFullscreen else { return }
+            guard self.panel.isVisible, !self.panel.isOnActiveSpace else { return }
+            self.panel.collectionBehavior = []
+            self.panel.collectionBehavior = Self.spaceBehavior
+            self.panel.orderFrontRegardless()
+        }
+        rejoinWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: work)
     }
 
     private func chooseScreen() -> NSScreen {
@@ -152,7 +169,7 @@ final class IslandController {
             panel.orderOut(nil)
         } else if hiddenForFullscreen {
             hiddenForFullscreen = false
-            showOnActiveSpace()
+            showOnEverySpace(force: true)
         }
     }
 
@@ -260,7 +277,7 @@ final class IslandController {
         let space = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.applyFullscreen(refresh: true)
-                self?.showOnActiveSpace()
+                self?.showOnEverySpace()
             }
         }
         let active = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] _ in
@@ -390,6 +407,7 @@ final class IslandController {
             panel.ignoresMouseEvents = true
             return
         }
+        if !panel.isOnActiveSpace { showOnEverySpace(force: true) }
         if model.prefs.followPointerDisplay, !model.isExpanded, let screen, !NSMouseInRect(point, screen.frame, false) {
             place()
         }
@@ -560,7 +578,7 @@ final class IslandController {
         openWork?.cancel()
         openWork = nil
         if expanded {
-            showOnActiveSpace()
+            showOnEverySpace(force: true)
             if model.wantsKeyboard || model.tab == .clipboard {
                 rememberFrontApp()
                 panel.makeKey()
@@ -572,9 +590,11 @@ final class IslandController {
             idleWork?.cancel()
             idleWork = nil
             if panel.isKeyWindow {
-                // Hand the keyboard back without activating Mochy, then attach the panel to the Space now showing.
-                panel.orderOut(nil)
-                showOnActiveSpace()
+                // Ordering out here dropped the panel off every desktop except the one it was closed on.
+                panel.resignKey()
+                if let front = model.previousFrontApp, front.bundleIdentifier != Bundle.main.bundleIdentifier {
+                    front.activate()
+                }
             }
         }
         if hiddenForFullscreen {
