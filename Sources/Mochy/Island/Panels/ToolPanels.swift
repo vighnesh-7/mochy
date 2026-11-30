@@ -71,28 +71,6 @@ struct CalculatorPanel: View {
     }
 }
 
-struct SearchPanel: View {
-    @EnvironmentObject var model: AppModel
-    @State private var query = ""
-    @AppStorage("mochy.search.engine") private var engine = "Google"
-    @FocusState private var focused: Bool
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            SearchField(prompt: "Search \(engine)", text: $query, focused: $focused) {
-                guard !query.isEmpty else { return }
-                SystemActions.search(query, engine: engine)
-                query = ""
-                model.collapse()
-            }
-            SegmentedChips(options: ["Google", "DuckDuckGo", "YouTube", "GitHub"].map { ($0, $0) }, selection: $engine)
-            Spacer(minLength: 0)
-        }
-        .onAppear { focused = true }
-        .onChange(of: model.focusRequest) { _, _ in focused = true }
-    }
-}
-
 struct LauncherPanel: View {
     @EnvironmentObject var model: AppModel
     @ObservedObject var launcher: LauncherService

@@ -5,7 +5,7 @@ import SwiftUI
 enum SettingsPane: String, CaseIterable, Identifiable {
     case general, island, appearance, behavior, activities, shortcuts
     case home, tabs, dock
-    case nowPlaying, calendar, shelf, clipboard, todo, pomodoro, caffeine
+    case nowPlaying, calendar, shelf, clipboard, todo, ideaBin, pomodoro, caffeine
     case developer, about
 
     var id: String { rawValue }
@@ -26,6 +26,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .shelf: "Shelf"
         case .clipboard: "Clipboard"
         case .todo: "To-Do"
+        case .ideaBin: "Idea Bin"
         case .pomodoro: "Pomodoro"
         case .caffeine: "Caffeine"
         case .developer: "API"
@@ -49,6 +50,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .shelf: "tray.full.fill"
         case .clipboard: "doc.on.clipboard.fill"
         case .todo: "checklist"
+        case .ideaBin: "brain.head.profile"
         case .pomodoro: "timer"
         case .caffeine: "cup.and.saucer.fill"
         case .developer: "chevron.left.forwardslash.chevron.right"
@@ -72,6 +74,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .shelf: .teal
         case .clipboard: .purple
         case .todo: .orange
+        case .ideaBin: Color(red: 159 / 255, green: 28 / 255, blue: 173 / 255)
         case .pomodoro: .orange
         case .caffeine: .brown
         case .developer: .green
@@ -81,7 +84,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
     static let groups: [[SettingsPane]] = [
         [.general, .island, .appearance, .behavior, .activities, .shortcuts],
         [.home, .tabs, .dock],
-        [.nowPlaying, .calendar, .shelf, .clipboard, .todo, .pomodoro, .caffeine],
+        [.nowPlaying, .calendar, .shelf, .clipboard, .todo, .ideaBin, .pomodoro, .caffeine],
         [.developer, .about],
     ]
 }
@@ -103,11 +106,17 @@ struct SettingsView: View {
                             Label {
                                 Text(item.title)
                             } icon: {
-                                Image(systemName: item.symbol)
-                                    .font(.system(size: 10.5, weight: .semibold))
-                                    .foregroundStyle(.white)
-                                    .frame(width: 20, height: 20)
-                                    .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(item.color.gradient))
+                                Group {
+                                    if item == .ideaBin {
+                                        CognitionMark(size: 12)
+                                    } else {
+                                        Image(systemName: item.symbol)
+                                            .font(.system(size: 10.5, weight: .semibold))
+                                    }
+                                }
+                                .foregroundStyle(.white)
+                                .frame(width: 20, height: 20)
+                                .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(item.color.gradient))
                             }
                             .tag(item)
                         }
@@ -145,6 +154,7 @@ private struct PaneContent: View {
             case .shelf: ShelfPane(shelf: model.shelf)
             case .clipboard: ClipboardPane(clipboard: model.clipboard)
             case .todo: TodoSettingsPane()
+            case .ideaBin: IdeaBinSettingsPane(ideas: model.ideas)
             case .pomodoro: PomodoroPane()
             case .caffeine: CaffeinePane(caffeine: model.caffeine)
             case .developer: DeveloperPane()
@@ -561,7 +571,7 @@ private struct TabsPane: View {
             } header: {
                 Text("Order in the Island")
             } footer: {
-                Text("Move Home, Now Playing, Shelf, Clipboard, To-Do, Calendar and the other tabs up or down. Turned-off tabs stay available from the Command Palette (\(model.prefs.shortcuts[.commandPalette]?.display ?? "no shortcut")).")
+                Text("Move Home, Now Playing, Shelf, Clipboard, To-Do, Idea Bin, Calendar and the other tabs up or down. Turned-off tabs stay available from the Command Palette (\(model.prefs.shortcuts[.commandPalette]?.display ?? "no shortcut")).")
             }
         }
     }
@@ -581,7 +591,15 @@ private struct OrderedPicker<Item: Identifiable & Hashable>: View {
         ForEach(ordered) { item in
             let index = selection.firstIndex(of: item)
             HStack(spacing: 10) {
-                Image(systemName: item[keyPath: symbol]).frame(width: 20).foregroundStyle(index == nil ? .secondary : Color.accentColor)
+                Group {
+                    if let tab = item as? TabID, tab == .ideaBin {
+                        CognitionMark(size: 14)
+                    } else {
+                        Image(systemName: item[keyPath: symbol])
+                    }
+                }
+                .frame(width: 20)
+                .foregroundStyle(index == nil ? .secondary : Color.accentColor)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(item[keyPath: title])
                     if let summary { Text(item[keyPath: summary]).font(.caption).foregroundStyle(.secondary) }
@@ -848,14 +866,24 @@ private struct ClipboardPane: View {
             }
 
             Section {
-                LabeledContent {
-                    Text(clipboard.items.contains(where: \.pinned) ? "\(clipboard.items.filter(\.pinned).count)" : "Empty")
-                        .foregroundStyle(.secondary)
-                } label: {
-                    clipboardRow("pin.fill", .orange, "Pinned", nil)
+                let pinned = clipboard.items.filter(\.pinned).sorted { $0.copiedAt > $1.copiedAt }
+                if pinned.isEmpty {
+                    Text("Empty").foregroundStyle(.secondary)
+                } else {
+                    ForEach(pinned) { item in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(item.text)
+                                .font(.system(size: 12.5))
+                                .lineLimit(3)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            if let source = item.sourceApp, !source.isEmpty {
+                                Text(source).font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
                 }
             } header: {
-                Text("Saved Lists")
+                Text("Pinned")
             } footer: {
                 Text("Pin copies you reuse. Right-click any item in the Clipboard tab and choose Pin. Pinned items never age out.")
             }
@@ -1134,6 +1162,135 @@ private struct PrefSlider: View {
         if let display { return display(value) }
         let number = abs(value - value.rounded()) < 0.001 ? "\(Int(value.rounded()))" : String(format: "%.2f", value)
         return unit.isEmpty ? number : "\(number) \(unit)"
+    }
+}
+
+private struct IdeaBinSettingsPane: View {
+    @ObservedObject var ideas: IdeaStore
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if ideas.items.isEmpty {
+                    Section {
+                        Text("Nothing saved yet").foregroundStyle(.secondary)
+                    } footer: {
+                        Text("Ideas you add from the island show up here, newest first.")
+                    }
+                } else {
+                    Section {
+                        ForEach(ideas.items) { item in
+                            NavigationLink {
+                                IdeaBinSettingsDetail(item: item, ideas: ideas)
+                            } label: {
+                                IdeaBinSettingsRow(item: item, ideas: ideas)
+                            }
+                            .contextMenu {
+                                Button("Delete", role: .destructive) { ideas.delete(item) }
+                            }
+                        }
+                    } footer: {
+                        Text("Ideas you add from the island show up here, newest first.")
+                    }
+                }
+            }
+            .formStyle(.grouped)
+        }
+    }
+}
+
+private struct IdeaBinSettingsRow: View {
+    let item: IdeaItem
+    @ObservedObject var ideas: IdeaStore
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(item.title)
+                    .font(.system(size: 13, weight: .medium))
+                    .lineLimit(1)
+                Text(ideas.formattedDate(item.created))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                if let content = item.content, !content.isEmpty {
+                    Text(content)
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                }
+            }
+            Spacer(minLength: 8)
+            if item.imageFileName != nil {
+                IdeaMediaMark(size: 14)
+                    .foregroundStyle(.secondary)
+            }
+            SettingsStars(value: item.stars)
+        }
+        .padding(.vertical, 2)
+    }
+}
+
+private struct IdeaBinSettingsDetail: View {
+    let item: IdeaItem
+    @ObservedObject var ideas: IdeaStore
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        Form {
+            Section {
+                LabeledContent("Title", value: item.title)
+                LabeledContent("Added", value: ideas.formattedDate(item.created))
+                HStack {
+                    Text("Rating")
+                    Spacer()
+                    SettingsStars(value: item.stars)
+                }
+            }
+            if let content = item.content, !content.isEmpty {
+                Section("Note") {
+                    Text(content)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .textSelection(.enabled)
+                }
+            }
+            if let url = ideas.imageURL(for: item), let image = NSImage(contentsOf: url) {
+                Section("Image") {
+                    Button {
+                        FileTools.quickLook(url)
+                    } label: {
+                        Image(nsImage: image)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(maxWidth: .infinity, maxHeight: 280)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Preview Image")
+                }
+            }
+            Section {
+                Button("Delete Idea", role: .destructive) {
+                    ideas.delete(item)
+                    dismiss()
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .navigationTitle(item.title)
+    }
+}
+
+private struct SettingsStars: View {
+    let value: Int
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(1 ... 5, id: \.self) { star in
+                Image(systemName: star <= value ? "star.fill" : "star")
+                    .font(.system(size: 11))
+                    .foregroundStyle(star <= value ? Color.yellow : Color.secondary)
+            }
+        }
+        .accessibilityLabel("\(value) of 5 stars")
     }
 }
 

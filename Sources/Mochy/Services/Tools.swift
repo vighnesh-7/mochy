@@ -182,18 +182,6 @@ enum SystemActions {
         task.arguments = ["displaysleepnow"]
         try? task.run()
     }
-
-    static func search(_ query: String, engine: String) {
-        let encoded = query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? query
-        let template: String
-        switch engine {
-        case "YouTube": template = "https://www.youtube.com/results?search_query="
-        case "GitHub": template = "https://github.com/search?q="
-        case "DuckDuckGo": template = "https://duckduckgo.com/?q="
-        default: template = "https://www.google.com/search?q="
-        }
-        if let url = URL(string: template + encoded) { NSWorkspace.shared.open(url) }
-    }
 }
 
 enum LoginItem {

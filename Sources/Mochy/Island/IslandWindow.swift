@@ -5,6 +5,9 @@ import SwiftUI
 final class IslandPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
+
+    /// AppKit otherwise slides a borderless panel down onto the visible frame, which leaves it stuck under the menu bar.
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
 }
 
 private final class FirstMouseHostingView<Content: View>: NSHostingView<Content> {
@@ -37,6 +40,7 @@ final class IslandController {
     private var fullscreenCached = false
     private var fullscreenChecked = Date.distantPast
     private var rejoinWork: DispatchWorkItem?
+    private var hoverWatch: Timer?
 
     init(model: AppModel) {
         self.model = model
@@ -61,6 +65,7 @@ final class IslandController {
 
         let host = FirstMouseHostingView(rootView: IslandRoot().environmentObject(model))
         host.sizingOptions = []
+        host.safeAreaRegions = []
         host.frame = NSRect(origin: .zero, size: Self.canvas)
         host.autoresizingMask = [.width, .height]
         panel.contentView = host
@@ -71,6 +76,8 @@ final class IslandController {
     }
 
     func teardown() {
+        hoverWatch?.invalidate()
+        hoverWatch = nil
         monitors.forEach(NSEvent.removeMonitor)
         monitors.removeAll()
         menuObservers.forEach(NotificationCenter.default.removeObserver)
@@ -122,6 +129,14 @@ final class IslandController {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: work)
     }
 
+    /// Space changes can leave the panel one menu-bar height too low. Put it back on the notch.
+    private func snapToNotchIfNeeded() {
+        guard let screen, !hiddenForFullscreen else { return }
+        let top = screen.frame.maxY
+        guard abs(panel.frame.maxY - top) > 1 || abs(panel.frame.midX - screen.frame.midX) > 1 else { return }
+        place()
+    }
+
     private func chooseScreen() -> NSScreen {
         let screens = NSScreen.screens.filter { model.prefs.islandScreen.matches($0) }
         let pool = screens.isEmpty ? NSScreen.screens : screens
@@ -143,9 +158,9 @@ final class IslandController {
 
     private var hoverRect: NSRect {
         if model.isExpanded || model.alert != nil { return islandRect.insetBy(dx: -4, dy: -4) }
-        // A slightly generous target around the closed notch, extended a little below it.
+        // The pointer cannot enter the camera housing, so the target includes the band just under it.
         let rect = islandRect
-        return NSRect(x: rect.minX - 10, y: rect.minY - 6, width: rect.width + 20, height: rect.height + 6)
+        return NSRect(x: rect.minX - 14, y: rect.minY - 22, width: rect.width + 28, height: rect.height + 22)
     }
 
     /// Where a hover may open the island. An alert hangs below the notch; that banner is for its own buttons.
@@ -233,6 +248,18 @@ final class IslandController {
         if let global = NSEvent.addGlobalMonitorForEvents(matching: moves, handler: { [weak self] event in
             MainActor.assumeIsolated { self?.pointerMoved(dragging: event.type == .leftMouseDragged) }
         }) { monitors.append(global) }
+        // A global mouse monitor can stop arriving after sleep or a long session. This only acts while the pointer is near the menu bar.
+        let hoverWatch = Timer(timeInterval: 0.2, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, let screen = self.screen else { return }
+                guard NSEvent.mouseLocation.y > screen.frame.maxY - 90 else { return }
+                self.snapToNotchIfNeeded()
+                self.pointerMoved(dragging: false)
+            }
+        }
+        hoverWatch.tolerance = 0.08
+        RunLoop.main.add(hoverWatch, forMode: .common)
+        self.hoverWatch = hoverWatch
         if let local = NSEvent.addLocalMonitorForEvents(matching: moves, handler: { [weak self] event in
             MainActor.assumeIsolated { self?.pointerMoved(dragging: event.type == .leftMouseDragged) }
             return event
@@ -276,8 +303,7 @@ final class IslandController {
         }) { monitors.append(globalScroll) }
         let space = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
-                self?.applyFullscreen(refresh: true)
-                self?.showOnEverySpace()
+                self?.place()
             }
         }
         let active = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] _ in
@@ -296,6 +322,7 @@ final class IslandController {
             let characters = event.charactersIgnoringModifiers ?? ""
             let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
             let handled = MainActor.assumeIsolated {
+                if self.ideaBinPaste(code: code, flags: flags) { return true }
                 if self.editingCommand(code: code, flags: flags) { return true }
                 let closePreview = code == 13
                     && flags.subtracting([.command, .control]).isEmpty
@@ -321,7 +348,7 @@ final class IslandController {
         guard hoverRect.contains(NSEvent.mouseLocation) else { return false }
         guard abs(deltaY) > 10, abs(deltaY) > abs(deltaX) * 1.2 else { return false }
         // A list scroll in Clipboard is the same gesture as swipe-up. Leave that scroll alone.
-        if deltaY < 0, model.isExpanded, model.tab == .clipboard { return false }
+        if deltaY < 0, model.isExpanded, model.tab == .clipboard || model.tab == .ideaBin { return false }
         if deltaY < 0 {
             guard model.isExpanded, !model.pinned, !model.menuTracking else { return false }
             model.collapse()
@@ -332,6 +359,13 @@ final class IslandController {
         model.expand()
         if model.prefs.hapticFeedback { hapticHover() }
         return true
+    }
+
+    /// Idea Bin keeps image and plain-text pastes in the content field. The Edit-menu paste below would drop the image.
+    private func ideaBinPaste(code: UInt16, flags: NSEvent.ModifierFlags) -> Bool {
+        guard code == 9, flags == .command || flags == .control else { return false }
+        guard model.tab == .ideaBin, model.ideas.contentFocused else { return false }
+        return model.ideas.pasteFromGeneralPasteboard(clipboard: model.clipboard)
     }
 
     /// Cmd-V, Cmd-C, Cmd-X and Cmd-A. An agent app has no Edit menu, so text fields never receive these on their own.
@@ -461,6 +495,7 @@ final class IslandController {
     }
 
     private func scheduleCloseIfNeeded() {
+        guard model.tab != .ideaBin else { return }
         guard model.isExpanded, pointerVisited, model.prefs.closeOnMouseExit, !model.pinned, !model.paletteOpen, !model.fileDragActive, !model.menuTracking, closeWork == nil else { return }
         let work = DispatchWorkItem { [weak self] in
             guard let self else { return }
@@ -482,6 +517,7 @@ final class IslandController {
     private func resetIdleTimer() {
         idleWork?.cancel()
         idleWork = nil
+        guard model.tab != .ideaBin else { return }
         let timeout = model.prefs.idleTimeout
         guard timeout > 0, model.isExpanded, !model.pinned, !model.menuTracking else { return }
         let work = DispatchWorkItem { [weak self] in
@@ -495,6 +531,7 @@ final class IslandController {
     /// Clicks in other apps arrive here; a click outside the open island closes it unless it's pinned.
     private func clickedOutside() {
         dragChangeCount = NSPasteboard(name: .drag).changeCount
+        guard model.tab != .ideaBin else { return }
         guard model.isExpanded, !model.pinned, !model.menuTracking, !islandRect.contains(NSEvent.mouseLocation) else { return }
         model.collapse()
     }
@@ -546,7 +583,13 @@ final class IslandController {
             .removeDuplicates()
             .receive(on: RunLoop.main)
             .sink { [weak self] tab in
-                guard let self, self.model.isExpanded, tab == .clipboard else { return }
+                guard let self, self.model.isExpanded else { return }
+                if tab == .ideaBin {
+                    self.cancelClose()
+                    self.idleWork?.cancel()
+                    self.idleWork = nil
+                }
+                guard tab == .clipboard || tab == .ideaBin else { return }
                 self.rememberFrontApp()
                 self.panel.makeKey()
             }
@@ -579,7 +622,7 @@ final class IslandController {
         openWork = nil
         if expanded {
             showOnEverySpace(force: true)
-            if model.wantsKeyboard || model.tab == .clipboard {
+            if model.wantsKeyboard || model.tab == .clipboard || model.tab == .ideaBin {
                 rememberFrontApp()
                 panel.makeKey()
             }
@@ -592,7 +635,7 @@ final class IslandController {
             if panel.isKeyWindow {
                 // Ordering out here dropped the panel off every desktop except the one it was closed on.
                 panel.resignKey()
-                if let front = model.previousFrontApp, front.bundleIdentifier != Bundle.main.bundleIdentifier {
+                if !model.keepApplicationFocus, let front = model.previousFrontApp, front.bundleIdentifier != Bundle.main.bundleIdentifier {
                     front.activate()
                 }
             }

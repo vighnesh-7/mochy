@@ -253,6 +253,7 @@ final class AccessoryChrome {
     private var menuTargets: [StatusClick] = []
     private var escapeMonitor: Any?
     private var armOutside: DispatchWorkItem?
+    private var dockPresentation = 0
 
     init(model: AppModel) {
         self.model = model
@@ -358,9 +359,10 @@ final class AccessoryChrome {
 
     private func syncDock() {
         guard model.prefs.dockShortcutsEnabled else {
+            dockPresentation += 1
             rightPanel?.orderOut(nil)
             leftPanel?.orderOut(nil)
-            dismissPopover()
+            if popover?.isVisible == true { dismissPopover() }
             return
         }
         let screen = NSScreen.main ?? NSScreen.screens[0]
@@ -570,19 +572,17 @@ final class AccessoryChrome {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: work)
     }
 
-    /// Keep a dock panel on every desktop. Ordering it forward on every update was pinning it to one Space after a few hours.
+    /// Keep a dock panel on every desktop. Clearing collection behavior here was releasing the panel the next time the shortcut was toggled.
     private func presentOnEverySpace(_ panel: NSPanel, force: Bool = false) {
         let behavior: NSWindow.CollectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
         panel.collectionBehavior = behavior
-        if force || !panel.isVisible {
-            panel.orderFrontRegardless()
-        }
-        guard panel.isVisible, !panel.isOnActiveSpace else { return }
+        guard force || !panel.isVisible || !panel.isOnActiveSpace else { return }
+        let generation = dockPresentation
         let stuck = panel
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak stuck] in
+        DispatchQueue.main.async { [weak stuck] in
             MainActor.assumeIsolated {
-                guard let stuck, stuck.isVisible, !stuck.isOnActiveSpace else { return }
-                stuck.collectionBehavior = []
+                guard generation == self.dockPresentation, let stuck else { return }
+                guard self.model.prefs.dockShortcutsEnabled || stuck === self.banner else { return }
                 stuck.collectionBehavior = behavior
                 stuck.orderFrontRegardless()
             }

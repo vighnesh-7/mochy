@@ -125,6 +125,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     // MARK: Settings window
 
     private func showSettings() {
+        model.keepApplicationFocus = true
         model.collapse()
         if settingsWindow == nil {
             let window = NSWindow(
@@ -144,9 +145,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             window.delegate = self
             settingsWindow = window
         }
+        DispatchQueue.main.async { [weak self] in
+            self?.revealSettings()
+        }
+    }
+
+    private func revealSettings() {
+        guard let window = settingsWindow else {
+            model.keepApplicationFocus = false
+            return
+        }
+        let visible = NSScreen.screens.contains { screen in
+            let frame = window.frame
+            return frame.width > 200 && frame.height > 200 && screen.visibleFrame.intersects(frame)
+        }
+        if !visible { window.center() }
         NSApp.setActivationPolicy(.regular)
-        settingsWindow?.makeKeyAndOrderFront(nil)
+        window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+        model.keepApplicationFocus = false
     }
 
     func windowWillClose(_ notification: Notification) {

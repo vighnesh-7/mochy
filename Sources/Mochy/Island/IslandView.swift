@@ -56,6 +56,7 @@ struct IslandRoot: View {
             Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .ignoresSafeArea()
         .environment(\.colorScheme, .dark)
         .animation(Island.spring(reduceMotion), value: model.isExpanded)
         .animation(Island.spring(reduceMotion), value: model.activity)

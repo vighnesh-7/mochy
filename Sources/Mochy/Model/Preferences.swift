@@ -5,8 +5,8 @@ import Foundation
 import SwiftUI
 
 enum TabID: String, CaseIterable, Identifiable, Codable {
-    case home, nowPlaying, shelf, clipboard, todo, timer, calendar, stats
-    case notes, calculator, quickSearch, launcher, emoji, mirror
+    case home, nowPlaying, shelf, clipboard, todo, ideaBin = "ideabin", timer, calendar, stats
+    case notes, calculator, launcher, emoji, mirror
 
     var id: String { rawValue }
 
@@ -17,12 +17,12 @@ enum TabID: String, CaseIterable, Identifiable, Codable {
         case .shelf: "Shelf"
         case .clipboard: "Clipboard"
         case .todo: "To-Do"
+        case .ideaBin: "Idea Bin"
         case .timer: "Pomodoro"
         case .calendar: "Calendar"
         case .stats: "System"
         case .notes: "Notes"
         case .calculator: "Calculator"
-        case .quickSearch: "Search"
         case .launcher: "Launcher"
         case .emoji: "Emoji"
         case .mirror: "Mirror"
@@ -36,12 +36,12 @@ enum TabID: String, CaseIterable, Identifiable, Codable {
         case .shelf: "tray.full.fill"
         case .clipboard: "doc.on.clipboard.fill"
         case .todo: "checklist"
+        case .ideaBin: "brain.head.profile"
         case .timer: "timer"
         case .calendar: "calendar"
         case .stats: "cpu.fill"
         case .notes: "note.text"
         case .calculator: "plus.forwardslash.minus"
-        case .quickSearch: "magnifyingglass"
         case .launcher: "square.grid.3x3.fill"
         case .emoji: "face.smiling.inverse"
         case .mirror: "web.camera.fill"
@@ -55,19 +55,19 @@ enum TabID: String, CaseIterable, Identifiable, Codable {
         case .shelf: "Park files in the notch, drag them out, or AirDrop them."
         case .clipboard: "Recent copies. Keys 1–9 paste the newest snippets."
         case .todo: "A short list for today."
+        case .ideaBin: "Capture a title, a rating, a note, and an image."
         case .timer: "Pomodoro focus sessions, countdowns and a stopwatch."
         case .calendar: "The month, with events for the day you select."
         case .stats: "Battery details."
         case .notes: "A scratchpad that saves as you type."
         case .calculator: "Type a sum and press Return."
-        case .quickSearch: "Search the web from the notch."
         case .launcher: "Open apps from the notch."
         case .emoji: "Click an emoji to copy it."
         case .mirror: "A quick camera check before a call."
         }
     }
 
-    static let defaultOrder: [TabID] = [.home, .nowPlaying, .shelf, .clipboard, .todo, .timer, .calendar]
+    static let defaultOrder: [TabID] = [.home, .nowPlaying, .shelf, .clipboard, .todo, .ideaBin, .timer, .calendar]
 }
 
 enum HomeCardID: String, CaseIterable, Identifiable, Codable {
@@ -110,7 +110,7 @@ enum HomeCardID: String, CaseIterable, Identifiable, Codable {
 }
 
 enum ShortcutID: String, CaseIterable, Identifiable, Codable {
-    case toggleIsland, commandPalette, clipboard, dockClipboard, todo, shelf, pomodoro, caffeine, pin, playPause, settings
+    case toggleIsland, commandPalette, clipboard, dockClipboard, todo, shelf, pomodoro, caffeine, pin, playPause, settings, home
 
     var id: String { rawValue }
 
@@ -127,6 +127,7 @@ enum ShortcutID: String, CaseIterable, Identifiable, Codable {
         case .pin: "Pin the Island"
         case .playPause: "Play or Pause Media"
         case .settings: "Settings"
+        case .home: "Home"
         }
     }
 
@@ -144,6 +145,7 @@ enum ShortcutID: String, CaseIterable, Identifiable, Codable {
         case .pin: return KeyCombo(keyCode: UInt32(kVK_ANSI_I), modifiers: ctrlOpt)
         case .playPause: return KeyCombo(keyCode: UInt32(kVK_ANSI_M), modifiers: ctrlOpt)
         case .settings: return KeyCombo(keyCode: UInt32(kVK_ANSI_Comma), modifiers: ctrlOpt)
+        case .home: return KeyCombo(keyCode: UInt32(kVK_ANSI_H), modifiers: ctrlOpt)
         }
     }
 }
@@ -583,7 +585,10 @@ extension Preferences {
         take(.hapticOnClick, &hapticOnClick)
         take(.panelSize, &panelSize)
         take(.rememberLastTab, &rememberLastTab)
-        take(.tabOrder, &tabOrder)
+        if let names = try? c.decode([String].self, forKey: .tabOrder) {
+            let known = names.compactMap(TabID.init(rawValue:))
+            if !known.isEmpty { tabOrder = known }
+        }
         take(.closedPillScale, &closedPillScale)
         take(.activityHeightExtra, &activityHeightExtra)
         take(.activityWidthExtra, &activityWidthExtra)
@@ -666,6 +671,9 @@ extension Preferences {
         if let saved = try? c.decode(StoredShortcuts.self, forKey: .shortcuts) {
             shortcuts = saved.values
         }
+        if shortcuts[.home] == nil {
+            shortcuts[.home] = KeyCombo(keyCode: UInt32(kVK_ANSI_H), modifiers: UInt32(controlKey | optionKey))
+        }
         if shortcuts[.dockClipboard] == nil {
             let ctrlOpt = UInt32(controlKey | optionKey)
             let dockCopy = KeyCombo(keyCode: UInt32(kVK_ANSI_C), modifiers: ctrlOpt)
@@ -685,6 +693,13 @@ extension Preferences {
         }
         tabOrder = tabOrder.filter { $0 != .stats }
         if tabOrder.isEmpty { tabOrder = TabID.defaultOrder }
+        if !tabOrder.contains(.ideaBin) {
+            if let todo = tabOrder.firstIndex(of: .todo) {
+                tabOrder.insert(.ideaBin, at: todo + 1)
+            } else {
+                tabOrder.append(.ideaBin)
+            }
+        }
         if defaultTab == .stats { defaultTab = .home }
         homeCards = homeCards.filter { $0 != .system }
         if homeCards.isEmpty { homeCards = [.nowPlaying, .calendar, .controls] }

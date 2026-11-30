@@ -381,15 +381,12 @@ private final class ShelfDragView: NSView, NSDraggingSource {
 struct ClipboardPanel: View {
     @EnvironmentObject var model: AppModel
     @ObservedObject var clipboard: ClipboardService
-    @FocusState private var searchFocused: Bool
     @State private var copiedID: UUID?
 
     var body: some View {
         VStack(spacing: 8) {
             HStack(spacing: 8) {
-                SearchField(prompt: "Search Clipboard", text: $clipboard.query, focused: $searchFocused) {
-                    if let first = clipboard.filtered.first { copy(first) }
-                }
+                Spacer(minLength: 0)
                 Button("Clear") { clipboard.clearHistory() }
                     .buttonStyle(.plain).font(.system(size: 11, weight: .medium)).foregroundStyle(Island.secondary)
                     .disabled(clipboard.items.isEmpty)
@@ -397,7 +394,7 @@ struct ClipboardPanel: View {
             if !model.prefs.clipboardHistory {
                 EmptyState(symbol: "doc.on.clipboard", title: "Clipboard History Is Off", message: "Turn it on in Settings › Clipboard.")
             } else if clipboard.filtered.isEmpty {
-                EmptyState(symbol: "doc.on.clipboard", title: clipboard.query.isEmpty ? "Nothing Copied Yet" : "No Matches", message: clipboard.query.isEmpty ? "Text, links and files you copy show up here." : "Try a different search.")
+                EmptyState(symbol: "doc.on.clipboard", title: "Nothing Copied Yet", message: "Text, links and files you copy show up here.")
             } else {
                 ScrollView(showsIndicators: false) {
                     LazyVStack(spacing: 2) {
@@ -408,8 +405,6 @@ struct ClipboardPanel: View {
                 }
             }
         }
-        .onAppear { if model.wantsKeyboard { searchFocused = true } }
-        .onChange(of: model.focusRequest) { _, _ in searchFocused = true }
     }
 
     private func copy(_ item: ClipItem) {

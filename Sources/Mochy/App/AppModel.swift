@@ -89,6 +89,7 @@ final class AppModel: ObservableObject {
     let shelf = ShelfService()
     let clipboard = ClipboardService()
     let todo = TodoStore()
+    let ideas = IdeaStore()
     let downloads = DownloadMonitor()
     let timer = FocusTimer()
     let volume = VolumeMonitor()
@@ -102,6 +103,8 @@ final class AppModel: ObservableObject {
     let screenshots = ScreenshotWatcher()
 
     var openSettings: (() -> Void)?
+    /// Set while Settings is opening, so closing the island does not hand focus back to the previous app.
+    var keepApplicationFocus = false
     var onShortcutsChanged: (() -> Void)?
 
     private var bag = Set<AnyCancellable>()
@@ -129,6 +132,7 @@ final class AppModel: ObservableObject {
         shelf.load()
         clipboard.start()
         todo.load()
+        ideas.load()
         downloads.start()
         volume.start()
         brightness.start()
@@ -398,7 +402,8 @@ final class AppModel: ObservableObject {
             pinned.toggle()
             if pinned { expand() }
         case .playPause: nowPlaying.playPause()
-        case .settings: collapse(); openSettings?()
+        case .settings: openSettings?()
+        case .home: expand(tab: .home)
         }
     }
 

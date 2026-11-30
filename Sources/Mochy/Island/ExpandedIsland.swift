@@ -69,10 +69,6 @@ struct ExpandedIsland: View {
             }
 
             HStack(spacing: 2) {
-                IslandIconButton(symbol: "magnifyingglass", label: "Command Palette \(shortcut(.commandPalette))") {
-                    model.paletteOpen.toggle()
-                    if model.paletteOpen { model.focusRequest = UUID() }
-                }
                 IslandIconButton(
                     symbol: model.prefs.alwaysShowNowPlaying ? "music.note" : "music.note.slash",
                     label: model.prefs.alwaysShowNowPlaying ? "Hide Now Playing on the Notch" : "Show Now Playing on the Notch",
@@ -94,7 +90,6 @@ struct ExpandedIsland: View {
                     model.pinned.toggle()
                 }
                 IslandIconButton(symbol: "gearshape.fill", label: "Settings \(shortcut(.settings))") {
-                    model.collapse()
                     model.openSettings?()
                 }
                 IslandIconButton(symbol: "power", label: "Quit Mochy") {
@@ -124,9 +119,15 @@ struct ExpandedIsland: View {
         return Button {
             select(item)
         } label: {
-            Image(systemName: item.symbol)
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(selected ? Island.primary : Island.secondary)
+            Group {
+                if item == .ideaBin {
+                    CognitionMark(size: 14)
+                } else {
+                    Image(systemName: item.symbol)
+                        .font(.system(size: 12, weight: .semibold))
+                }
+            }
+            .foregroundStyle(selected ? Island.primary : Island.secondary)
                 .frame(width: 26 + CGFloat(model.prefs.tabIconGap), height: 22 + CGFloat(model.prefs.tabIconGap) * 0.5)
                 .background {
                     if selected {
@@ -183,12 +184,12 @@ private struct TabContent: View {
         case .shelf: ShelfPanel(shelf: model.shelf)
         case .clipboard: ClipboardPanel(clipboard: model.clipboard)
         case .todo: TodoPanel(todo: model.todo)
+        case .ideaBin: IdeaBinPanel(ideas: model.ideas)
         case .timer: TimerPanel(timer: model.timer)
         case .calendar: CalendarPanel(calendar: model.calendar)
         case .stats: SystemPanel(battery: model.battery)
         case .notes: NotesPanel(notes: model.notes)
         case .calculator: CalculatorPanel(calculator: model.calculator)
-        case .quickSearch: SearchPanel()
         case .launcher: LauncherPanel(launcher: model.launcher)
         case .emoji: EmojiPanel()
         case .mirror: MirrorPanel()
@@ -233,7 +234,15 @@ struct CommandPalette: View {
                                 runSelected()
                             } label: {
                                 HStack(spacing: 10) {
-                                    Image(systemName: command.symbol).frame(width: 18).foregroundStyle(Island.secondary)
+                                    Group {
+                                        if command.id == "tab.ideabin" {
+                                            CognitionMark(size: 14)
+                                        } else {
+                                            Image(systemName: command.symbol)
+                                        }
+                                    }
+                                    .frame(width: 18)
+                                    .foregroundStyle(Island.secondary)
                                     Text(command.title).foregroundStyle(Island.primary)
                                     Spacer()
                                     Text(command.detail).font(.system(size: 11)).foregroundStyle(Island.tertiary)
