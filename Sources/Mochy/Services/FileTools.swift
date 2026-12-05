@@ -78,13 +78,41 @@ enum FileTools {
 
     static func zip(_ urls: [URL]) throws -> URL {
         guard let first = urls.first else { throw Failure.write }
-        let dest = destination(for: first, ext: "zip")
-        try? FileManager.default.removeItem(at: dest)
+        let tempRoot = FileManager.default.temporaryDirectory
+            .appendingPathComponent("MochyZip", isDirectory: true)
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: tempRoot, withIntermediateDirectories: true)
+
+        if urls.count == 1 {
+            var isDirectory: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: first.path, isDirectory: &isDirectory) else { throw Failure.write }
+            let stem = isDirectory.boolValue ? first.lastPathComponent : first.deletingPathExtension().lastPathComponent
+            let base = stem.isEmpty ? first.lastPathComponent : stem
+            let dest = tempRoot.appendingPathComponent("\(base).zip")
+            let task = Process()
+            task.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
+            // `--keepParent` on a single file archives its parent shelf UUID folder; only keep parent for directories.
+            task.arguments = isDirectory.boolValue
+                ? ["-c", "-k", "--keepParent", first.path, dest.path]
+                : ["-c", "-k", first.path, dest.path]
+            try task.run()
+            task.waitUntilExit()
+            guard task.terminationStatus == 0, FileManager.default.fileExists(atPath: dest.path) else { throw Failure.write }
+            return dest
+        }
+
+        let bundle = tempRoot.appendingPathComponent("Archive", isDirectory: true)
+        try FileManager.default.createDirectory(at: bundle, withIntermediateDirectories: true)
+        for url in urls {
+            try FileManager.default.copyItem(at: url, to: bundle.appendingPathComponent(url.lastPathComponent))
+        }
+        let dest = tempRoot.appendingPathComponent("Archive.zip")
         let task = Process()
         task.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
-        task.arguments = ["-c", "-k", "--keepParent"] + urls.map(\.path) + [dest.path]
+        task.arguments = ["-c", "-k", "--keepParent", bundle.path, dest.path]
         try task.run()
         task.waitUntilExit()
+        try? FileManager.default.removeItem(at: bundle)
         guard task.terminationStatus == 0, FileManager.default.fileExists(atPath: dest.path) else { throw Failure.write }
         return dest
     }
@@ -100,11 +128,22 @@ enum FileTools {
         return true
     }
 
+    private static var dragStagingRoot: URL {
+        FileManager.default.temporaryDirectory
+            .appendingPathComponent("MochyDrag", isDirectory: true)
+            .standardizedFileURL
+    }
+
+    static func isDragStagingURL(_ url: URL) -> Bool {
+        let path = url.standardizedFileURL.path
+        let root = dragStagingRoot.path
+        return path == root || path.hasPrefix(root + "/")
+    }
+
     /// A copy whose filename is the real name. Item-provider drags rename the file to
     /// `.com.apple.Foundation.NSItemProvider.*`, and WhatsApp refuses that name.
     static func stageForDrag(_ url: URL) -> URL {
-        let folder = FileManager.default.temporaryDirectory
-            .appendingPathComponent("MochyDrag", isDirectory: true)
+        let folder = dragStagingRoot
             .appendingPathComponent(UUID().uuidString, isDirectory: true)
         let name = visibleFileName(url.lastPathComponent)
         do {

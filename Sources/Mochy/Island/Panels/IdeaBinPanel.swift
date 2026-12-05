@@ -66,6 +66,13 @@ struct IdeaBinPanel: View {
                 if let image = ideas.draftImage {
                     DraftImageChip(image: image) { ideas.draftImage = nil }
                 }
+                Button("Clear") { ideas.clearDraft() }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(ideas.hasDraft ? Island.secondary : Island.tertiary)
+                    .disabled(!ideas.hasDraft)
+                    .help("Clear Form")
+                    .accessibilityLabel("Clear Form")
                 Button("Add") { ideas.submit() }
                     .buttonStyle(.plain)
                     .font(.system(size: 11, weight: .semibold))

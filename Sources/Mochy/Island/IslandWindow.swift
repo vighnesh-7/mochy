@@ -10,8 +10,141 @@ final class IslandPanel: NSPanel {
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
 }
 
-private final class FirstMouseHostingView<Content: View>: NSHostingView<Content> {
+final class IslandHostingView<Content: View>: NSHostingView<Content> {
+    private weak var model: AppModel?
+    var islandRectInWindow: (() -> NSRect)?
+
+    init(rootView: Content, model: AppModel) {
+        self.model = model
+        super.init(rootView: rootView)
+        registerForDraggedTypes([
+            .fileURL,
+            NSPasteboard.PasteboardType("NSFilenamesPboardType"),
+        ])
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    @available(*, unavailable)
+    required init(rootView: Content) { fatalError() }
+
     override func acceptsFirstMouse(for _: NSEvent?) -> Bool { true }
+
+    private enum DropTarget {
+        case shelf, airDrop, general
+    }
+
+    private func target(at point: NSPoint) -> DropTarget? {
+        guard let model else { return nil }
+        if model.isExpanded && model.tab == .shelf {
+            if model.airDropDropRect.contains(point) { return .airDrop }
+            if model.shelfDropRect.contains(point) { return .shelf }
+            return nil
+        }
+        if let rect = islandRectInWindow?(), rect.insetBy(dx: -8, dy: -8).contains(point) {
+            return .general
+        }
+        return nil
+    }
+
+    private func fileURLs(from pasteboard: NSPasteboard) -> [URL] {
+        if let urls = pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL],
+           !urls.isEmpty
+        {
+            return urls.map(\.standardizedFileURL)
+        }
+        if let paths = pasteboard.propertyList(forType: NSPasteboard.PasteboardType("NSFilenamesPboardType")) as? [String],
+           !paths.isEmpty
+        {
+            return paths.map { URL(fileURLWithPath: $0).standardizedFileURL }
+        }
+        return []
+    }
+
+    private func updateTargeting(_ sender: NSDraggingInfo) -> NSDragOperation {
+        guard let model else { return [] }
+        let urls = fileURLs(from: sender.draggingPasteboard)
+        guard !urls.isEmpty else {
+            clearTargeting()
+            return []
+        }
+        let point = convert(sender.draggingLocation, from: nil)
+        if !model.isExpanded, model.prefs.openShelfOnFileDrag,
+           let rect = islandRectInWindow?(), rect.insetBy(dx: -24, dy: -20).contains(point)
+        {
+            model.fileDragActive = true
+            model.expand(tab: .shelf)
+        }
+        switch target(at: point) {
+        case .airDrop:
+            model.airDropDropTargeted = true
+            model.shelfDropTargeted = false
+            return .copy
+        case .shelf:
+            model.shelfDropTargeted = true
+            model.airDropDropTargeted = false
+            return .copy
+        case .general:
+            model.shelfDropTargeted = true
+            model.airDropDropTargeted = false
+            return .copy
+        case nil:
+            clearTargeting()
+            return []
+        }
+    }
+
+    private func clearTargeting() {
+        model?.shelfDropTargeted = false
+        model?.airDropDropTargeted = false
+    }
+
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        updateTargeting(sender)
+    }
+
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        updateTargeting(sender)
+    }
+
+    override func draggingExited(_ sender: NSDraggingInfo?) {
+        clearTargeting()
+    }
+
+    override func draggingEnded(_ sender: NSDraggingInfo) {
+        clearTargeting()
+    }
+
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        guard let model else { return false }
+        let point = convert(sender.draggingLocation, from: nil)
+        let resolvedTarget = target(at: point)
+        let urls = fileURLs(from: sender.draggingPasteboard)
+        clearTargeting()
+        guard let resolvedTarget, !urls.isEmpty else { return false }
+
+        switch resolvedTarget {
+        case .airDrop:
+            var external: [URL] = []
+            for url in urls {
+                if let shelfItemID = model.shelf.shelfItemID(forDragURL: url) {
+                    withAnimation { model.shelf.moveShelfItemToAirDrop(shelfItemID) }
+                } else if !FileTools.isDragStagingURL(url) {
+                    external.append(url)
+                }
+            }
+            if !external.isEmpty {
+                withAnimation { model.shelf.stageForAirDrop(external) }
+            }
+        case .shelf, .general:
+            let external = urls.filter { !FileTools.isDragStagingURL($0) }
+            if !external.isEmpty {
+                model.addToShelf(external)
+            }
+        }
+        return true
+    }
 }
 
 /// Owns the island window: placement over the notch, click-through outside the island,
@@ -63,7 +196,13 @@ final class IslandController {
         panel.ignoresMouseEvents = true
         applySharing()
 
-        let host = FirstMouseHostingView(rootView: IslandRoot().environmentObject(model))
+        let host = IslandHostingView(rootView: IslandRoot().environmentObject(model), model: model)
+        host.islandRectInWindow = { [weak self] in
+            guard let self else { return .zero }
+            let screenRect = self.islandRect
+            let winRect = self.panel.convertFromScreen(screenRect)
+            return host.convert(winRect, from: nil)
+        }
         host.sizingOptions = []
         host.safeAreaRegions = []
         host.frame = NSRect(origin: .zero, size: Self.canvas)
@@ -419,6 +558,7 @@ final class IslandController {
     private func snippetKey(_ characters: String, flags: NSEvent.ModifierFlags, window: Int?) -> Bool {
         guard window == panel.windowNumber else { return false }
         guard model.isExpanded, model.tab == .clipboard, !model.paletteOpen else { return false }
+        if panel.firstResponder is NSTextView { return false }
         guard flags.isDisjoint(with: [.command, .control, .option]) else { return false }
         guard characters.count == 1, let slot = Int(characters), (1 ... 9).contains(slot) else { return false }
         model.pasteClipboard(slot: slot)

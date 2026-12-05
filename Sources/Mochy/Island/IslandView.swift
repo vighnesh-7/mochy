@@ -3,7 +3,6 @@ import SwiftUI
 struct IslandRoot: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var dropTargeted = false
 
     var body: some View {
         let size = model.islandBodySize
@@ -44,18 +43,13 @@ struct IslandRoot: View {
                         }
                 }
             }
-            .onDrop(of: [.fileURL], isTargeted: $dropTargeted) { providers in
-                loadFileURLs(providers) { model.addToShelf($0) }
-            }
-            .onChange(of: dropTargeted) { _, targeted in
-                if targeted, !model.isExpanded, model.prefs.openShelfOnFileDrag { model.expand(tab: .shelf) }
-            }
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Mochy")
 
             Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .coordinateSpace(name: "islandHost")
         .ignoresSafeArea()
         .environment(\.colorScheme, .dark)
         .animation(Island.spring(reduceMotion), value: model.isExpanded)

@@ -45,6 +45,7 @@ enum ClipLink {
 final class ClipboardService: ObservableObject {
     @Published private(set) var items: [ClipItem] = []
     @Published var query = ""
+    @Published var pinnedOnly = false
     var limit = 40
     var stripTrackers = false
     var enabled = true
@@ -90,6 +91,10 @@ final class ClipboardService: ObservableObject {
         let base = items.sorted { $0.copiedAt > $1.copiedAt }
         guard !query.isEmpty else { return base }
         return base.filter { $0.text.localizedCaseInsensitiveContains(query) }
+    }
+
+    var panelFiltered: [ClipItem] {
+        pinnedOnly ? filtered.filter(\.pinned) : filtered
     }
 
     private func poll() {

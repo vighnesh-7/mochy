@@ -31,10 +31,9 @@ func loadFileURLs(_ providers: [NSItemProvider], completion: @escaping @MainActo
 struct ShelfPanel: View {
     @EnvironmentObject var model: AppModel
     @ObservedObject var shelf: ShelfService
-    @State private var targeted = false
-    @State private var airDropTargeted = false
 
     var body: some View {
+        let targeted = model.shelfDropTargeted
         HStack(spacing: 10) {
             Group {
                 if shelf.items.isEmpty {
@@ -75,41 +74,177 @@ struct ShelfPanel: View {
                     .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(targeted ? Island.cardHover : Island.card))
                 }
             }
-            .onDrop(of: [.fileURL], isTargeted: $targeted) { providers in
-                loadFileURLs(providers) { model.addToShelf($0) }
-            }
+            .modifier(DropFrameTracker { model.shelfDropRect = $0 })
 
-            airDropTile
+            AirDropTile(shelf: shelf, targeted: model.airDropDropTargeted)
+                .modifier(DropFrameTracker { model.airDropDropRect = $0 })
         }
         .animation(.spring(response: 0.35, dampingFraction: 0.8), value: shelf.items)
+        .animation(.spring(response: 0.35, dampingFraction: 0.8), value: shelf.airDropItems)
+        .animation(.easeOut(duration: 0.15), value: model.shelfDropTargeted)
+        .onDisappear {
+            model.shelfDropRect = .zero
+            model.airDropDropRect = .zero
+            model.shelfDropTargeted = false
+            model.airDropDropTargeted = false
+        }
+    }
+}
+
+private struct DropFrameTracker: ViewModifier {
+    let update: (CGRect) -> Void
+
+    func body(content: Content) -> some View {
+        content.background {
+            GeometryReader { geo in
+                let frame = geo.frame(in: .named("islandHost"))
+                Color.clear
+                    .onAppear { update(frame) }
+                    .onChange(of: frame) { _, next in update(next) }
+            }
+        }
+    }
+}
+
+private struct AirDropTile: View {
+    @EnvironmentObject var model: AppModel
+    @ObservedObject var shelf: ShelfService
+    let targeted: Bool
+
+    var body: some View {
+        ZStack {
+            if shelf.airDropItems.isEmpty {
+                VStack(spacing: 6) {
+                    Image(systemName: "airplayaudio")
+                        .font(.system(size: 20, weight: .semibold))
+                        .foregroundStyle(targeted ? Color.black : Island.info)
+                        .frame(width: 44, height: 44)
+                        .background(Circle().fill(targeted ? Island.info : Island.info.opacity(0.18)))
+                    Text("AirDrop").font(.system(size: 12, weight: .semibold)).foregroundStyle(Island.primary)
+                    Text(shelf.items.isEmpty ? "Drop a file" : "Send all").font(.system(size: 10.5)).foregroundStyle(Island.secondary)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .contentShape(Rectangle())
+                .opacity(shelf.items.isEmpty && !targeted ? 0.78 : 1)
+                .onTapGesture {
+                    if !shelf.items.isEmpty {
+                        model.airDrop(shelf.items.map(\.url))
+                    }
+                }
+            } else {
+                stagedContent
+                VStack {
+                    Spacer(minLength: 0)
+                    HStack(spacing: 4) {
+                        Button("Clear") {
+                            withAnimation { shelf.clearAirDrop() }
+                        }
+                        .buttonStyle(.plain)
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundStyle(Island.secondary)
+                        .help("Clear AirDrop Queue")
+                        Spacer(minLength: 4)
+                        Button {
+                            model.sendStagedAirDrop()
+                        } label: {
+                            Image(systemName: "paperplane.fill")
+                                .font(.system(size: 10.5, weight: .semibold))
+                                .foregroundStyle(Color.white)
+                                .frame(width: 26, height: 22)
+                                .background(Capsule().fill(Island.info))
+                        }
+                        .buttonStyle(.plain)
+                        .help("Send via AirDrop")
+                        .accessibilityLabel("Send")
+                    }
+                }
+                .padding(8)
+            }
+        }
+        .frame(width: 104)
+        .frame(maxHeight: .infinity)
+        .background(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(targeted ? Island.cardHover : Island.card)
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(style: StrokeStyle(lineWidth: 1.5, dash: [6, 5]))
+                .foregroundStyle(targeted ? Island.info : Color.white.opacity(0.22))
+                .allowsHitTesting(false)
+        }
         .animation(.easeOut(duration: 0.15), value: targeted)
+        .help(helpText)
+        .accessibilityLabel("AirDrop")
     }
 
-    private var airDropTile: some View {
-        Button {
-            model.airDrop(shelf.items.map(\.url))
-        } label: {
-            VStack(spacing: 6) {
-                Image(systemName: "airplayaudio")
-                    .font(.system(size: 20, weight: .semibold))
-                    .foregroundStyle(airDropTargeted ? Color.black : Island.info)
-                    .frame(width: 44, height: 44)
-                    .background(Circle().fill(airDropTargeted ? Island.info : Island.info.opacity(0.18)))
-                Text("AirDrop").font(.system(size: 12, weight: .semibold)).foregroundStyle(Island.primary)
-                Text(shelf.items.isEmpty ? "Drop a file" : "Send all").font(.system(size: 10.5)).foregroundStyle(Island.secondary)
+    private var helpText: String {
+        if !shelf.airDropItems.isEmpty {
+            return "Click Send to AirDrop these items, or drop more files"
+        }
+        return shelf.items.isEmpty ? "Drop files here to AirDrop them" : "Click to send all shelf files, or drop a file to stage it for AirDrop"
+    }
+
+    private var stagedContent: some View {
+        let total = shelf.airDropItems.count
+        let hasMedia = shelf.airDropItems.contains(where: \.isMedia)
+        let previews = Array(shelf.airDropItems.prefix(4))
+        return VStack(spacing: 6) {
+            HStack(spacing: 4) {
+                SectionLabel(text: "AirDrop")
+                Spacer(minLength: 2)
+                HStack(spacing: 3) {
+                    if total > 4 && hasMedia {
+                        IdeaMediaMark(size: 11)
+                    }
+                    Text("\(total)")
+                        .font(Island.numerals(10.5, weight: .semibold))
+                }
+                .foregroundStyle(Island.primary)
+                .padding(.horizontal, 5)
+                .padding(.vertical, 2)
+                .background(Capsule().fill(Color.white.opacity(0.14)))
             }
-            .frame(width: 104)
-            .frame(maxHeight: .infinity)
-            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(airDropTargeted ? Island.cardHover : Island.card))
-            .contentShape(Rectangle())
+
+            GeometryReader { geo in
+                if previews.count == 1, let single = previews.first {
+                    let thumb = min(46, max(28, geo.size.height - 16))
+                    VStack(spacing: 4) {
+                        thumbnail(for: single, size: thumb, radius: 8)
+                        Text(single.name)
+                            .font(.system(size: 10, weight: .medium))
+                            .foregroundStyle(Island.secondary)
+                            .lineLimit(1)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    let cell = min(38, max(24, (geo.size.height - 6) / 2))
+                    let columns = [GridItem(.fixed(cell), spacing: 4), GridItem(.fixed(cell), spacing: 4)]
+                    LazyVGrid(columns: columns, spacing: 4) {
+                        ForEach(previews) { item in
+                            thumbnail(for: item, size: cell, radius: 7)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+            Spacer(minLength: 22)
         }
-        .buttonStyle(.plain)
-        .disabled(shelf.items.isEmpty && !airDropTargeted)
-        .help("Drop files here to AirDrop them")
-        .accessibilityLabel("AirDrop")
-        .onDrop(of: [.fileURL], isTargeted: $airDropTargeted) { providers in
-            loadFileURLs(providers) { model.airDrop($0) }
+        .padding(8)
+    }
+
+    private func thumbnail(for item: AirDropItem, size: CGFloat, radius: CGFloat) -> some View {
+        Group {
+            if let image = shelf.airDropThumbnails[item.id] {
+                Image(nsImage: image).resizable().aspectRatio(contentMode: .fill)
+            } else {
+                Image(nsImage: NSWorkspace.shared.icon(forFile: item.url.path)).resizable().aspectRatio(contentMode: .fit)
+            }
         }
+        .frame(width: size, height: size)
+        .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
     }
 }
 
@@ -144,12 +279,15 @@ private struct ShelfTile: View {
         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(hovering ? Color.white.opacity(0.1) : .clear))
         .overlay {
             ShelfFileDrag(
+                itemID: item.id,
                 url: item.url,
                 onQuickLook: { FileTools.quickLook(item.url) },
                 onOpen: { model.shelf.open(item) },
                 onReveal: { model.shelf.reveal(item) },
                 onAirDrop: { model.airDrop([item.url]) },
-                onRemove: { model.shelf.remove(item) }
+                onRemove: { model.shelf.remove(item) },
+                onDragStart: { stagedURL in model.shelf.registerShelfDrag(stagedURL: stagedURL, itemID: item.id) },
+                onDragEnd: { stagedURL in model.shelf.unregisterShelfDrag(stagedURL: stagedURL) }
             )
         }
         .overlay(alignment: .topTrailing) {
@@ -180,9 +318,6 @@ private struct ShelfTile: View {
                     Button("HEIC", systemImage: "photo") { convert(.heic) }
                     Button("TIFF", systemImage: "photo") { convert(.tiff) }
                     Button("PDF", systemImage: "doc.richtext") { convert(.pdf) }
-                }
-                Menu("Compress to") {
-                    Button("Custom…", systemImage: "slider.horizontal.3") { convert(.jpeg, quality: 0.55) }
                 }
                 Menu("Resize to") {
                     Button("640 px", systemImage: "arrow.down.right.and.arrow.up.left") { resize(640) }
@@ -243,6 +378,7 @@ private struct ShelfTile: View {
     private func zip() {
         do {
             let url = try FileTools.zip([item.url])
+            defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
             model.shelf.add([url])
         } catch {
             model.shelf.report(error.localizedDescription)
@@ -253,7 +389,10 @@ private struct ShelfTile: View {
 /// Writes the file URL the way Finder does, plus the older filename list WhatsApp still reads.
 private final class FileURLWriter: NSObject, NSPasteboardWriting {
     let url: URL
-    init(_ url: URL) { self.url = url }
+
+    init(_ url: URL) {
+        self.url = url
+    }
 
     func writableTypes(for pasteboard: NSPasteboard) -> [NSPasteboard.PasteboardType] {
         var types = (url as NSURL).writableTypes(for: pasteboard)
@@ -270,12 +409,15 @@ private final class FileURLWriter: NSObject, NSPasteboardWriting {
 
 /// Drags the shelf file as a real file URL. SwiftUI's item provider renames it, and WhatsApp rejects that name.
 private struct ShelfFileDrag: NSViewRepresentable {
+    let itemID: String
     let url: URL
     var onQuickLook: () -> Void
     var onOpen: () -> Void
     var onReveal: () -> Void
     var onAirDrop: () -> Void
     var onRemove: () -> Void
+    var onDragStart: (URL) -> Void
+    var onDragEnd: (URL) -> Void
 
     func makeNSView(context: Context) -> ShelfDragView {
         let view = ShelfDragView()
@@ -289,23 +431,30 @@ private struct ShelfFileDrag: NSViewRepresentable {
 }
 
 private final class ShelfDragView: NSView, NSDraggingSource {
+    var itemID: String?
     var url: URL?
     var onQuickLook: (() -> Void)?
     var onOpen: (() -> Void)?
     var onReveal: (() -> Void)?
     var onAirDrop: (() -> Void)?
     var onRemove: (() -> Void)?
+    var onDragStart: ((URL) -> Void)?
+    var onDragEnd: ((URL) -> Void)?
     private var origin: NSPoint?
     private var didDrag = false
+    private var stagedFile: URL?
     private var stagedFolder: URL?
 
     func apply(_ source: ShelfFileDrag) {
+        itemID = source.itemID
         url = source.url
         onQuickLook = source.onQuickLook
         onOpen = source.onOpen
         onReveal = source.onReveal
         onAirDrop = source.onAirDrop
         onRemove = source.onRemove
+        onDragStart = source.onDragStart
+        onDragEnd = source.onDragEnd
     }
 
     override var isOpaque: Bool { false }
@@ -322,7 +471,9 @@ private final class ShelfDragView: NSView, NSDraggingSource {
         guard hypot(point.x - origin.x, point.y - origin.y) > 5 else { return }
         didDrag = true
         let staged = FileTools.stageForDrag(url)
+        stagedFile = staged
         stagedFolder = staged.deletingLastPathComponent()
+        onDragStart?(staged)
         let item = NSDraggingItem(pasteboardWriter: FileURLWriter(staged))
         let icon = NSWorkspace.shared.icon(forFile: staged.path)
         icon.size = NSSize(width: 64, height: 64)
@@ -368,6 +519,10 @@ private final class ShelfDragView: NSView, NSDraggingSource {
     }
 
     func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
+        if let stagedFile {
+            onDragEnd?(stagedFile)
+            self.stagedFile = nil
+        }
         guard let folder = stagedFolder else { return }
         stagedFolder = nil
         DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 120) {
@@ -381,24 +536,56 @@ private final class ShelfDragView: NSView, NSDraggingSource {
 struct ClipboardPanel: View {
     @EnvironmentObject var model: AppModel
     @ObservedObject var clipboard: ClipboardService
+    @FocusState private var searchFocused: Bool
     @State private var copiedID: UUID?
 
     var body: some View {
+        let items = clipboard.panelFiltered
         VStack(spacing: 8) {
             HStack(spacing: 8) {
-                Spacer(minLength: 0)
+                SearchField(prompt: "Search Clipboard", text: $clipboard.query, focused: $searchFocused) {
+                    if let first = items.first { copy(first) }
+                }
+                Button {
+                    clipboard.pinnedOnly.toggle()
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: clipboard.pinnedOnly ? "pin.fill" : "pin")
+                            .font(.system(size: 11, weight: .semibold))
+                        Text("Pinned")
+                            .font(.system(size: 11.5, weight: .medium))
+                    }
+                    .foregroundStyle(clipboard.pinnedOnly ? Color.black : Island.secondary)
+                    .padding(.horizontal, 10)
+                    .frame(height: 30)
+                    .background(
+                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                            .fill(clipboard.pinnedOnly ? Island.focus : Island.card)
+                    )
+                    .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .help(clipboard.pinnedOnly ? "Show All Clipboard Items" : "Show Only Pinned Items")
+                .accessibilityLabel("Show Only Pinned")
+                .accessibilityValue(clipboard.pinnedOnly ? "On" : "Off")
                 Button("Clear") { clipboard.clearHistory() }
                     .buttonStyle(.plain).font(.system(size: 11, weight: .medium)).foregroundStyle(Island.secondary)
                     .disabled(clipboard.items.isEmpty)
             }
             if !model.prefs.clipboardHistory {
                 EmptyState(symbol: "doc.on.clipboard", title: "Clipboard History Is Off", message: "Turn it on in Settings › Clipboard.")
-            } else if clipboard.filtered.isEmpty {
-                EmptyState(symbol: "doc.on.clipboard", title: "Nothing Copied Yet", message: "Text, links and files you copy show up here.")
+            } else if items.isEmpty {
+                if !clipboard.query.isEmpty {
+                    EmptyState(symbol: "doc.on.clipboard", title: "No Matches", message: "Try a different search.")
+                } else if clipboard.pinnedOnly {
+                    EmptyState(symbol: "pin", title: "No Pinned Items", message: "Pin clipboard items to keep them handy here.")
+                } else {
+                    EmptyState(symbol: "doc.on.clipboard", title: "Nothing Copied Yet", message: "Text, links and files you copy show up here.")
+                }
             } else {
                 ScrollView(showsIndicators: false) {
                     LazyVStack(spacing: 2) {
-                        ForEach(Array(clipboard.filtered.enumerated()), id: \.element.id) { index, item in
+                        ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                             ClipRow(item: item, slot: index < 9 ? index + 1 : nil, copied: copiedID == item.id, onCopy: { copy(item) }, clipboard: clipboard)
                         }
                     }

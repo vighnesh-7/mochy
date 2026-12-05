@@ -20,6 +20,7 @@ final class IdeaStore: ObservableObject {
     @Published var draftImage: NSImage?
     /// True while the content field, not the title, owns the keyboard.
     @Published var contentFocused = false
+    var onAdded: (() -> Void)?
 
     private static let dateFormatter: DateFormatter = {
         let formatter = DateFormatter()
@@ -57,6 +58,17 @@ final class IdeaStore: ObservableObject {
 
     func formattedDate(_ date: Date) -> String {
         Self.dateFormatter.string(from: date)
+    }
+
+    var hasDraft: Bool {
+        !draftTitle.isEmpty || draftStars > 0 || !draftContent.isEmpty || draftImage != nil
+    }
+
+    func clearDraft() {
+        draftTitle = ""
+        draftStars = 0
+        draftContent = ""
+        draftImage = nil
     }
 
     func setStars(_ star: Int) {
@@ -109,6 +121,7 @@ final class IdeaStore: ObservableObject {
                 )
                 self.items.insert(item, at: 0)
                 self.persist()
+                self.onAdded?()
             }
         }
     }

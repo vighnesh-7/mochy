@@ -71,6 +71,10 @@ final class AppModel: ObservableObject {
     @Published private(set) var alert: IslandAlert?
     @Published private(set) var activity: LiveActivity?
     @Published var fileDragActive = false
+    @Published var shelfDropTargeted = false
+    @Published var airDropDropTargeted = false
+    var shelfDropRect: CGRect = .zero
+    var airDropDropRect: CGRect = .zero
     /// True while a shelf menu or context menu is open, so the island does not collapse underneath it.
     var menuTracking = false
     @Published var notch = NotchGeometry.fallback
@@ -150,6 +154,7 @@ final class AppModel: ObservableObject {
             guard let self, self.prefs.todoSoundOnRemove else { return }
             self.playTodoCompleteSound()
         }
+        ideas.onAdded = { [weak self] in self?.playIdeaAddedSound() }
         if prefs.screenshotsToShelf { screenshots.start() }
         bindEvents()
         registerShortcuts()
@@ -323,9 +328,36 @@ final class AppModel: ObservableObject {
     }
 
     func airDrop(_ urls: [URL]) {
+        runAirDrop(urls) { [weak self] in
+            guard let self else { return }
+            let targets = Set(urls.map(\.standardizedFileURL))
+            for item in self.shelf.items where targets.contains(item.url.standardizedFileURL) {
+                self.shelf.remove(item)
+            }
+        }
+    }
+
+    func sendStagedAirDrop() {
+        let urls = shelf.airDropItems.map(\.url)
+        runAirDrop(urls) { [weak self] in
+            self?.shelf.clearAirDrop()
+        }
+    }
+
+    private func runAirDrop(_ urls: [URL], onSuccess: @escaping () -> Void) {
+        guard !urls.isEmpty else { return }
+        keepApplicationFocus = true
+        collapse()
         shelf.airDrop(urls) { [weak self] sent in
-            guard let self, sent, self.prefs.removeAfterAirDrop else { return }
-            for item in self.shelf.items where urls.contains(item.url) { self.shelf.remove(item) }
+            guard let self else { return }
+            self.keepApplicationFocus = false
+            if !sent {
+                if let message = self.shelf.lastError {
+                    self.show(IslandAlert(symbol: "exclamationmark.triangle.fill", tint: .orange, title: "AirDrop Unavailable", subtitle: message, duration: 4))
+                }
+                return
+            }
+            onSuccess()
         }
     }
 
@@ -595,6 +627,10 @@ final class AppModel: ObservableObject {
         playSound(named: "todo")
     }
 
+    func playIdeaAddedSound() {
+        playSound(named: "ideabin")
+    }
+
     private func playSound(named name: String) {
         guard let url = Bundle.main.url(forResource: name, withExtension: "wav", subdirectory: "Sounds") else { return }
         NSSound(contentsOf: url, byReference: true)?.play()
@@ -602,7 +638,7 @@ final class AppModel: ObservableObject {
 
     /// Slot 1 is the newest copy. Puts it on the system clipboard.
     func pasteClipboard(slot: Int) {
-        let items = clipboard.filtered
+        let items = clipboard.panelFiltered
         guard (1 ... 9).contains(slot), slot <= items.count else { return }
         clipboard.copy(items[slot - 1])
         playPopSound()

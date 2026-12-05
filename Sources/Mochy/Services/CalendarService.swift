@@ -113,6 +113,14 @@ final class CalendarService: ObservableObject {
         displayedMonth = calendar.date(from: calendar.dateComponents([.year, .month], from: Date())) ?? displayedMonth
     }
 
+    func seedPreview(events: [AgendaEvent], selected: Date) {
+        eventAccess = .granted
+        selectedDay = Calendar.current.startOfDay(for: selected)
+        displayedMonth = Calendar.current.date(from: Calendar.current.dateComponents([.year, .month], from: selected)) ?? displayedMonth
+        monthEvents = events
+        rebuildDayColors(calendar: .current, monthStart: displayedMonth)
+    }
+
     private func rebuildDayColors(calendar: Calendar, monthStart: Date) {
         let monthEnd = calendar.date(byAdding: .month, value: 1, to: monthStart) ?? monthStart
         var map: [Int: [(String, Color)]] = [:]

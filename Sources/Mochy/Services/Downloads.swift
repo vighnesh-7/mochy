@@ -12,6 +12,17 @@ struct ActiveDownload: Identifiable, Equatable {
     var kind: Kind
 }
 
+struct FileIdentity: Hashable {
+    let dev: dev_t
+    let ino: ino_t
+
+    static func of(_ path: String) -> FileIdentity? {
+        var info = stat()
+        guard stat(path, &info) == 0 else { return nil }
+        return FileIdentity(dev: info.st_dev, ino: info.st_ino)
+    }
+}
+
 /// Follows browser downloads, AirDrop receives, and other file transfers into Downloads and Desktop.
 @MainActor
 final class DownloadMonitor: ObservableObject {
@@ -26,6 +37,8 @@ final class DownloadMonitor: ObservableObject {
     private var fresh: [String: Int64] = [:]
     private var growing: Set<String> = []
     private var announced: Set<String> = []
+    /// File identities already seen or finished, so renaming or moving a file does not look like a new download.
+    private var knownIDs: Set<FileIdentity> = []
     private var seeded = false
     private var timer: Timer?
     private var pollInterval: TimeInterval = 0
@@ -151,6 +164,9 @@ final class DownloadMonitor: ObservableObject {
         if !seeded {
             regularSizes = seenRegular
             partials = seenPartials
+            for path in seenRegular.keys {
+                if let id = FileIdentity.of(path) { knownIDs.insert(id) }
+            }
             seeded = true
             for folder in folders { folderStamp[folder.path] = Self.modified(folder) }
             rebuild()
@@ -168,7 +184,15 @@ final class DownloadMonitor: ObservableObject {
         var nextFresh: [String: Int64] = [:]
         var nextGrowing = Set<String>()
         let downloadsRoot = folders[0].path
-        for (path, size) in seenRegular where path.hasPrefix(downloadsRoot) && !announced.contains(path) {
+        for (path, size) in seenRegular {
+            guard path.hasPrefix(downloadsRoot) else {
+                // Record non-Downloads regular files so moving them into Downloads later won't look like a new download.
+                if published[path] == nil, let id = FileIdentity.of(path) {
+                    knownIDs.insert(id)
+                }
+                continue
+            }
+            guard !announced.contains(path) else { continue }
             if growing.contains(path) {
                 if let previous = regularSizes[path], size > previous {
                     nextGrowing.insert(path)
@@ -182,8 +206,14 @@ final class DownloadMonitor: ObservableObject {
                     finish(URL(fileURLWithPath: path))
                 }
             } else if regularSizes[path] == nil {
+                if let id = FileIdentity.of(path), knownIDs.contains(id) {
+                    continue
+                }
                 nextFresh[path] = size
             } else if let previous = regularSizes[path], size > previous {
+                if let id = FileIdentity.of(path), knownIDs.contains(id) {
+                    continue
+                }
                 nextGrowing.insert(path)
             }
         }
@@ -200,11 +230,12 @@ final class DownloadMonitor: ObservableObject {
     private func finish(_ url: URL) {
         let path = url.path
         guard !Self.partialExtensions.contains(url.pathExtension.lowercased()) else { return }
-        guard announced.insert(path).inserted else { return }
-        guard FileManager.default.fileExists(atPath: path) else {
-            announced.remove(path)
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory), !isDirectory.boolValue else { return }
+        if let id = FileIdentity.of(path), !knownIDs.insert(id).inserted {
             return
         }
+        guard announced.insert(path).inserted else { return }
         onFinished?(url)
     }
 

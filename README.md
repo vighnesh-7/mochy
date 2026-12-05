@@ -27,6 +27,10 @@
   <br/>
 
   <img src="docs/images/island.png" alt="Mochy Expanded Island" width="880" />
+  <br/>
+  <img src="docs/images/calendar.png" alt="Mochy Calendar Panel" width="880" />
+  <br/>
+  <img src="docs/images/shelf.png" alt="Mochy Shelf Panel" width="880" />
 
 </div>
 
@@ -34,13 +38,15 @@
 
 ## Highlights
 
-- **Hardware-Native Dynamic Island**: Sits inside the MacBook notch bezel or positions on notchless external monitors. Scales smoothly with custom ear geometry and spring animations.
+- **Hardware-Native Dynamic Island**: Sits inside the MacBook notch bezel or positions on notchless external monitors.
 - **Glanceable Live Activities**: Real-time audio visualizers and album artwork, Pomodoro timers, download, AirDrop, and file transfer progress, battery charging wattage, and Caffeine wake-locks.
-- **The Multi-Tool Shelf**: Drag files to the notch to park them. Convert image formats (JPEG, PNG, WebP, HEIC, TIFF, PDF), compress, resize, or zip them with a single click, and hand them off directly to AirDrop.
+- **The Multi-Tool Shelf**: Drag files to the notch to park them. Convert image formats (JPEG, PNG, WebP, HEIC, TIFF, PDF), resize, or zip them with a single click, and hand them off directly to AirDrop.
 - **Instant Clipboard History**: Persistent, searchable clipboard with slot quick-pasting from keys 1 to 9, automatic URL recognition, tracking parameter scrubbing, and tactile sound effects.
 - **Modular Bento Dashboard**: Personalize your Home tab with drag-and-reorder cards: Now Playing, Today Calendar, Quick Controls, To-Dos, and Battery Hardware Vitals.
+- **Idea Bin**: Rapid capture form for ideas, plain text input, image paste from clipboard. Add rating to ideas and save them for later.
 - **Dock Glass Accessories**: Standalone floating frosted-glass chips anchored beside the macOS Dock with customizable depth, offset, translucency, and light reflections.
 - **100% Native**: Handcrafted in Swift, SwiftUI, AppKit, and Carbon HotKeys with zero web views, zero Electron bloat, instantaneous launch, and battery-friendly background idle states.
+- **Ultra-Low Energy Impact**: Engineered to stay at most under 5 units in macOS Activity Monitor over a 12-hour power sprint.
 
 ---
 
@@ -64,6 +70,8 @@ When idle, Mochy rests quietly inside the camera housing. The moment an event oc
   <img src="docs/images/activity-media.png" alt="Now Playing Live Activity" width="760" />
   <br/>
   <img src="docs/images/activity-timer.png" alt="Timer Live Activity" width="760" />
+  <br/>
+  <img src="docs/images/activity-charging.png" alt="Charging Live Activity" width="760" />
 </div>
 
 ---
@@ -79,6 +87,7 @@ Mochy includes specialized tabs that can be enabled, disabled, and re-ordered in
 | **Shelf** | Instant drop target for files. Park documents, drag them back out into any app, trigger batch AirDrop, or execute offline file conversions. Set automated clean-up timer. |
 | **Clipboard** | Full-text searchable clipboard history. Press keys 1 to 9 to paste recent snippets back into the frontmost app immediately. Detects URLs for one-click browser opening and strips marketing tracking parameters. |
 | **To-Do** | Daily scratchpad list. Detects URLs, strips https and www prefixes and UTM parameters. |
+| **Idea Bin** | Two-field idea capture form with inline 5-star rating, plain text notes, and image paste support. New ideas append to the top of the stack with creation dates, and the island remains open while this tab is active. |
 | **Pomodoro** | Configurable interval timer (Focus, Short Break, Long Break) with automatic cycle progression, independent countdown timers, and precision stopwatch. |
 | **Calendar** | Full interactive monthly calendar with color-coordinated event dots and agenda view. |
 | **System Vitals** | Real-time hardware telemetry: battery health percentage, cycle counts. |
@@ -187,7 +196,7 @@ The `build.sh` script:
 
 ## Architecture & Privacy
 
-- **100% On-Device & Private**: Mochy never connects to external servers. Your clipboard history, calendar events, to-dos, and files remain strictly on your local machine.
+- **100% On-Device & Private**: Mochy never connects to external servers. Your clipboard history, calendar events, to-dos, idea bin notes, and files remain strictly on your local machine.
 - **Sensitive Clipboard Protection**: Automatically respects `org.nspasteboard.ConcealedType`, `com.agilebits.onepassword`, and transient pasteboard markers used by 1Password, Bitwarden, and Keychain.
 - **Zero-Overhead Media Session Bridge**: Uses a sandboxed, low-privilege Objective-C bridge (`Native/MediaRemoteBridge.m`) communicating with system media daemons to deliver track metadata with virtually zero CPU utilization.
 
