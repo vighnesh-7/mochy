@@ -233,6 +233,22 @@ private struct IslandPane: View {
             } footer: {
                 Text("Space around and between the tabs on the left of the island.")
             }
+            Section {
+                TextField("zsh Command", text: $model.prefs.customZshCommand, prompt: Text("open ~/Workspace"))
+                    .font(.system(.body, design: .monospaced))
+                    .textFieldStyle(.roundedBorder)
+                if !model.trimmedCustomCommand.isEmpty {
+                    HStack {
+                        Button("Test Command") { model.runCustomZshCommand() }
+                        Spacer()
+                        Button("Clear", role: .destructive) { model.prefs.customZshCommand = "" }
+                    }
+                }
+            } header: {
+                Text("Custom Command")
+            } footer: {
+                Text("Shows a button at the top right of the island when a command is entered, running it with zsh in the background without opening Terminal.")
+            }
         }
     }
 }

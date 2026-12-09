@@ -361,6 +361,31 @@ final class AppModel: ObservableObject {
         }
     }
 
+    var trimmedCustomCommand: String {
+        prefs.customZshCommand.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    func runCustomZshCommand() {
+        let command = trimmedCustomCommand
+        guard !command.isEmpty else { return }
+        DispatchQueue.global(qos: .userInitiated).async {
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/bin/zsh")
+            process.arguments = ["-l", "-c", command]
+            var env = ProcessInfo.processInfo.environment
+            let home = FileManager.default.homeDirectoryForCurrentUser.path
+            let extraPaths = ["/opt/homebrew/bin", "/usr/local/bin", "\(home)/.local/bin"]
+            let current = (env["PATH"] ?? "/usr/bin:/bin:/usr/sbin:/sbin").split(separator: ":").map(String.init)
+            let merged = (extraPaths.filter { !current.contains($0) } + current).joined(separator: ":")
+            env["PATH"] = merged
+            process.environment = env
+            process.standardInput = FileHandle.nullDevice
+            process.standardOutput = FileHandle.nullDevice
+            process.standardError = FileHandle.nullDevice
+            try? process.run()
+        }
+    }
+
     func pickColor() {
         collapse()
         SystemActions.pickColor { [weak self] hex in

@@ -93,14 +93,14 @@ func hapticHover() {
     NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
 }
 
-/// Icon button sized to the 28 pt desktop target, with a hover state and a spoken label.
-struct IslandIconButton: View {
-    let symbol: String
+/// Header button sized to the 28 pt desktop target, with a hover state and spoken label.
+struct IslandHeaderButton<Icon: View>: View {
     let label: String
     var tint: Color = Island.secondary
     var active = false
     var size: CGFloat = 28
     let action: () -> Void
+    @ViewBuilder let icon: () -> Icon
     @Environment(\.clickHaptic) private var clickHaptic
     @State private var hovering = false
 
@@ -109,8 +109,7 @@ struct IslandIconButton: View {
             if clickHaptic { hapticClick() }
             action()
         } label: {
-            Image(systemName: symbol)
-                .font(.system(size: size * 0.46, weight: .semibold))
+            icon()
                 .foregroundStyle(active ? Color.black : (hovering ? Island.primary : tint))
                 .frame(width: size, height: size)
                 .background(Circle().fill(active ? Island.primary : (hovering ? Island.cardHover : Color.clear)))
@@ -120,6 +119,23 @@ struct IslandIconButton: View {
         .onHover { hovering = $0 }
         .help(label)
         .accessibilityLabel(label)
+    }
+}
+
+/// Icon button sized to the 28 pt desktop target, with a hover state and a spoken label.
+struct IslandIconButton: View {
+    let symbol: String
+    let label: String
+    var tint: Color = Island.secondary
+    var active = false
+    var size: CGFloat = 28
+    let action: () -> Void
+
+    var body: some View {
+        IslandHeaderButton(label: label, tint: tint, active: active, size: size, action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: size * 0.46, weight: .semibold))
+        }
     }
 }
 

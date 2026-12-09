@@ -520,6 +520,9 @@ struct Preferences: Codable, Equatable {
         uniqueKeysWithValues: ShortcutID.allCases.compactMap { id in id.defaultCombo.map { (id, $0) } }
     )
 
+    // Custom Command
+    var customZshCommand = ""
+
     // API
     var apiEnabled = false
     var apiPort = 9999
@@ -668,6 +671,7 @@ extension Preferences {
         take(.timerSound, &timerSound)
         take(.caffeineKeepsDisplayOn, &caffeineKeepsDisplayOn)
         take(.caffeineDefault, &caffeineDefault)
+        take(.customZshCommand, &customZshCommand)
         if let saved = try? c.decode(StoredShortcuts.self, forKey: .shortcuts) {
             shortcuts = saved.values
         }

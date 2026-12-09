@@ -69,6 +69,11 @@ struct ExpandedIsland: View {
             }
 
             HStack(spacing: 2) {
+                if !model.trimmedCustomCommand.isEmpty {
+                    CustomCommandHeaderButton(command: model.trimmedCustomCommand) {
+                        model.runCustomZshCommand()
+                    }
+                }
                 IslandIconButton(
                     symbol: model.prefs.alwaysShowNowPlaying ? "music.note" : "music.note.slash",
                     label: model.prefs.alwaysShowNowPlaying ? "Hide Now Playing on the Notch" : "Show Now Playing on the Notch",
@@ -170,6 +175,35 @@ private struct CaffeineHeaderButton: View {
             active: caffeine.isActive,
             action: action
         )
+    }
+}
+
+private struct CustomCommandHeaderButton: View {
+    private static let iconImage: NSImage? = {
+        guard let url = Bundle.main.url(forResource: "CustomCommand", withExtension: "png"),
+              let image = NSImage(contentsOf: url)
+        else { return nil }
+        image.isTemplate = true
+        return image
+    }()
+
+    let command: String
+    let action: () -> Void
+
+    var body: some View {
+        IslandHeaderButton(label: "Run: \(command)", action: action) {
+            if let iconImage = Self.iconImage {
+                Image(nsImage: iconImage)
+                    .renderingMode(.template)
+                    .resizable()
+                    .interpolation(.high)
+                    .aspectRatio(contentMode: .fit)
+                    .frame(width: 14, height: 14)
+            } else {
+                Image(systemName: "terminal")
+                    .font(.system(size: 28 * 0.46, weight: .semibold))
+            }
+        }
     }
 }
 
