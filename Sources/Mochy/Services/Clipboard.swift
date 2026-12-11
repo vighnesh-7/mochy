@@ -79,10 +79,10 @@ final class ClipboardService: ObservableObject {
         } else if let data = try? Data(contentsOf: pinnedURL), let pinned = try? JSONDecoder().decode([ClipItem].self, from: data) {
             items = pinned
         }
-        let timer = Timer(timeInterval: 1.5, repeats: true) { [weak self] _ in
+        let timer = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.poll() }
         }
-        timer.tolerance = 0.5
+        timer.tolerance = 0.08
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
     }
@@ -130,8 +130,8 @@ final class ClipboardService: ObservableObject {
             let drop = Set(unpinned.suffix(unpinned.count - limit).map(\.id))
             items.removeAll { drop.contains($0.id) }
         }
-        persist()
         onInserted?()
+        persist()
     }
 
     func noteExternalChange() {

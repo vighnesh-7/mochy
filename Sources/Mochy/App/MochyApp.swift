@@ -23,6 +23,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var bag = Set<AnyCancellable>()
 
     func applicationDidFinishLaunching(_: Notification) {
+        guard ensureSingleInstance() else { return }
         installMenu()
         NSApp.setActivationPolicy(.accessory)
         if let url = Bundle.main.url(forResource: "Mochy", withExtension: "icns"), let icon = NSImage(contentsOf: url) {
@@ -79,6 +80,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         default:
             if let tab = TabID(rawValue: host) { model.expand(tab: tab) }
         }
+    }
+
+    private func ensureSingleInstance() -> Bool {
+        guard let bundleID = Bundle.main.bundleIdentifier else { return true }
+        let currentPID = ProcessInfo.processInfo.processIdentifier
+        let others = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
+            .filter { $0.processIdentifier != currentPID }
+        guard !others.isEmpty else { return true }
+
+        if let sameBundle = others.first(where: { $0.bundleURL == Bundle.main.bundleURL }) {
+            sameBundle.activate()
+            NSApp.terminate(nil)
+            return false
+        }
+
+        for other in others {
+            if !other.terminate() {
+                other.forceTerminate()
+            }
+            let deadline = Date().addingTimeInterval(0.4)
+            while !other.isTerminated && Date() < deadline {
+                RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.02))
+            }
+            if !other.isTerminated {
+                other.forceTerminate()
+            }
+        }
+        return true
     }
 
     // MARK: Menu

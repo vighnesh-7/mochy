@@ -116,6 +116,7 @@ final class AppModel: ObservableObject {
     private let chimePlayer = ChimePlayer()
     private var alertedEvents = Set<String>()
     private var clock: Timer?
+    private var soundCache: [String: Data] = [:]
 
     init() {
         prefs = Preferences.load()
@@ -657,8 +658,18 @@ final class AppModel: ObservableObject {
     }
 
     private func playSound(named name: String) {
-        guard let url = Bundle.main.url(forResource: name, withExtension: "wav", subdirectory: "Sounds") else { return }
-        NSSound(contentsOf: url, byReference: true)?.play()
+        let data: Data
+        if let cached = soundCache[name] {
+            data = cached
+        } else if let url = Bundle.main.url(forResource: name, withExtension: "wav", subdirectory: "Sounds"),
+                  let loaded = try? Data(contentsOf: url)
+        {
+            soundCache[name] = loaded
+            data = loaded
+        } else {
+            return
+        }
+        NSSound(data: data)?.play()
     }
 
     /// Slot 1 is the newest copy. Puts it on the system clipboard.
