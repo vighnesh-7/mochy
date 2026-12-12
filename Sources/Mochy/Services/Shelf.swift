@@ -372,6 +372,7 @@ private final class AirDropSession: NSObject, NSSharingServiceDelegate {
         hostWindow.orderOut(nil)
         if let previousPolicy, NSApp.activationPolicy() != previousPolicy {
             NSApp.setActivationPolicy(previousPolicy)
+            NotificationCenter.default.post(name: IslandController.spaceSyncNotification, object: nil)
         }
         previousPolicy = nil
     }

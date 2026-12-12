@@ -155,7 +155,8 @@ final class IslandController {
     private static let canvas = CGSize(width: 1100, height: 420)
 
     private let model: AppModel
-    private let panel: IslandPanel
+    private var panel: IslandPanel
+    private let host: IslandHostingView<AnyView>
     private var monitors: [Any] = []
     private var menuObservers: [NSObjectProtocol] = []
     private var bag = Set<AnyCancellable>()
@@ -173,12 +174,38 @@ final class IslandController {
     private var fullscreenCached = false
     private var fullscreenChecked = Date.distantPast
     private var rejoinWork: DispatchWorkItem?
+    private var verifySpaceWork: DispatchWorkItem?
+    private var lastReattachAt = Date.distantPast
     private var hoverWatch: Timer?
 
     init(model: AppModel) {
         self.model = model
-        panel = IslandPanel(
-            contentRect: NSRect(origin: .zero, size: Self.canvas),
+        let host = IslandHostingView(rootView: AnyView(IslandRoot().environmentObject(model)), model: model)
+        host.sizingOptions = []
+        host.safeAreaRegions = []
+        host.frame = NSRect(origin: .zero, size: Self.canvas)
+        host.autoresizingMask = [.width, .height]
+        self.host = host
+
+        let initialPanel = Self.makePanel()
+        self.panel = initialPanel
+        host.islandRectInWindow = { [weak self] in
+            guard let self else { return .zero }
+            let screenRect = self.islandRect
+            let winRect = self.panel.convertFromScreen(screenRect)
+            return self.host.convert(winRect, from: nil)
+        }
+        initialPanel.contentView = host
+        applySharing()
+
+        place(refreshFullscreen: true)
+        installMonitors()
+        observeModel()
+    }
+
+    private static func makePanel() -> IslandPanel {
+        let panel = IslandPanel(
+            contentRect: NSRect(origin: .zero, size: canvas),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
@@ -188,35 +215,22 @@ final class IslandController {
         panel.hasShadow = false
         panel.level = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + 3)
         // fullScreenAuxiliary lets the panel follow every Space. A real fullscreen app still hides it below.
-        panel.collectionBehavior = Self.spaceBehavior
+        panel.collectionBehavior = spaceBehavior
         panel.hidesOnDeactivate = false
         panel.isMovable = false
         panel.becomesKeyOnlyIfNeeded = true
         panel.animationBehavior = .none
         panel.ignoresMouseEvents = true
-        applySharing()
-
-        let host = IslandHostingView(rootView: IslandRoot().environmentObject(model), model: model)
-        host.islandRectInWindow = { [weak self] in
-            guard let self else { return .zero }
-            let screenRect = self.islandRect
-            let winRect = self.panel.convertFromScreen(screenRect)
-            return host.convert(winRect, from: nil)
-        }
-        host.sizingOptions = []
-        host.safeAreaRegions = []
-        host.frame = NSRect(origin: .zero, size: Self.canvas)
-        host.autoresizingMask = [.width, .height]
-        panel.contentView = host
-
-        place()
-        installMonitors()
-        observeModel()
+        return panel
     }
 
     func teardown() {
         hoverWatch?.invalidate()
         hoverWatch = nil
+        rejoinWork?.cancel()
+        rejoinWork = nil
+        verifySpaceWork?.cancel()
+        verifySpaceWork = nil
         monitors.forEach(NSEvent.removeMonitor)
         monitors.removeAll()
         menuObservers.forEach(NotificationCenter.default.removeObserver)
@@ -226,14 +240,14 @@ final class IslandController {
 
     // MARK: Placement
 
-    func place() {
-        let target = chooseScreen()
+    func place(refreshFullscreen: Bool = false) {
+        guard let target = chooseScreen() else { return }
         screen = target
         let geometry = NotchGeometry.of(target)
         if model.notch != geometry { model.notch = geometry }
         let frame = target.frame
         panel.setFrame(NSRect(x: frame.midX - Self.canvas.width / 2, y: frame.maxY - Self.canvas.height, width: Self.canvas.width, height: Self.canvas.height), display: true)
-        applyFullscreen()
+        applyFullscreen(refresh: refreshFullscreen)
         if !hiddenForFullscreen { showOnEverySpace() }
     }
 
@@ -246,39 +260,83 @@ final class IslandController {
             panel.orderOut(nil)
             return
         }
-        panel.collectionBehavior = Self.spaceBehavior
-        if force || !panel.isVisible {
+        if panel.collectionBehavior != Self.spaceBehavior {
+            panel.collectionBehavior = Self.spaceBehavior
+        }
+        if !panel.isVisible {
             panel.orderFrontRegardless()
         }
-        if panel.isVisible, !panel.isOnActiveSpace { rejoinEverySpace() }
+        if !panel.isOnActiveSpace {
+            reattachToActiveSpace()
+        } else if force {
+            panel.orderFrontRegardless()
+        }
         updateClickThrough(NSEvent.mouseLocation)
     }
 
-    /// WindowServer sometimes binds a long-lived panel to one Space. Wait until the switch finishes, then restore all-space membership only if it is still missing.
-    private func rejoinEverySpace() {
+    /// Detaches a Space-pinned panel from its stale Space and moves it to the active Space before restoring all-space membership.
+    private func reattachToActiveSpace(bypassCooldown: Bool = false) {
+        let now = Date()
+        guard bypassCooldown || now.timeIntervalSince(lastReattachAt) > 0.35 else { return }
+        lastReattachAt = now
         rejoinWork?.cancel()
+
+        if panel.isKeyWindow {
+            panel.resignKey()
+        }
+        panel.orderOut(nil)
+        panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        panel.orderFrontRegardless()
+
         let work = DispatchWorkItem { [weak self] in
-            guard let self, !self.hiddenForFullscreen else { return }
-            guard self.panel.isVisible, !self.panel.isOnActiveSpace else { return }
-            self.panel.collectionBehavior = []
+            guard let self else { return }
+            self.rejoinWork = nil
+            guard !self.hiddenForFullscreen else { return }
             self.panel.collectionBehavior = Self.spaceBehavior
-            self.panel.orderFrontRegardless()
+            if !self.panel.isVisible || !self.panel.isOnActiveSpace {
+                self.rebuildPanel()
+            }
+            self.updateClickThrough(NSEvent.mouseLocation)
         }
         rejoinWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08, execute: work)
     }
 
-    /// Space changes can leave the panel one menu-bar height too low. Put it back on the notch.
+    /// Last-resort recovery if WindowServer refuses to unbind an old CGWindowID from a stale Space.
+    private func rebuildPanel() {
+        let oldPanel = panel
+        let wasKey = oldPanel.isKeyWindow
+        if wasKey { oldPanel.resignKey() }
+        oldPanel.contentView = nil
+        oldPanel.orderOut(nil)
+
+        let fresh = Self.makePanel()
+        panel = fresh
+        applySharing()
+        if let target = chooseScreen() {
+            screen = target
+            let frame = target.frame
+            fresh.setFrame(NSRect(x: frame.midX - Self.canvas.width / 2, y: frame.maxY - Self.canvas.height, width: Self.canvas.width, height: Self.canvas.height), display: true)
+        }
+        fresh.contentView = host
+        fresh.orderFrontRegardless()
+        if wasKey { fresh.makeKey() }
+    }
+
+    /// Space changes can leave the panel one menu-bar height too low or pinned to an older screen. Put it back on the notch.
     private func snapToNotchIfNeeded() {
-        guard let screen, !hiddenForFullscreen else { return }
-        let top = screen.frame.maxY
-        guard abs(panel.frame.maxY - top) > 1 || abs(panel.frame.midX - screen.frame.midX) > 1 else { return }
-        place()
+        guard !hiddenForFullscreen, let target = chooseScreen() else { return }
+        let top = target.frame.maxY
+        if screen?.frame != target.frame || abs(panel.frame.maxY - top) > 1 || abs(panel.frame.midX - target.frame.midX) > 1 {
+            place(refreshFullscreen: true)
+        }
     }
 
-    private func chooseScreen() -> NSScreen {
-        let screens = NSScreen.screens.filter { model.prefs.islandScreen.matches($0) }
-        let pool = screens.isEmpty ? NSScreen.screens : screens
+    private func chooseScreen() -> NSScreen? {
+        let all = NSScreen.screens
+        guard !all.isEmpty else { return nil }
+        let screens = all.filter { model.prefs.islandScreen.matches($0) }
+        let pool = screens.isEmpty ? all : screens
         if model.prefs.followPointerDisplay || model.prefs.islandScreen == .all,
            let pointer = pool.first(where: { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) })
         {
@@ -390,8 +448,8 @@ final class IslandController {
         // A global mouse monitor can stop arriving after sleep or a long session. This only acts while the pointer is near the menu bar.
         let hoverWatch = Timer(timeInterval: 0.2, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
-                guard let self, let screen = self.screen else { return }
-                guard NSEvent.mouseLocation.y > screen.frame.maxY - 90 else { return }
+                guard let self, let target = self.chooseScreen() else { return }
+                guard NSEvent.mouseLocation.y > target.frame.maxY - 90 else { return }
                 self.snapToNotchIfNeeded()
                 self.pointerMoved(dragging: false)
             }
@@ -442,13 +500,22 @@ final class IslandController {
         }) { monitors.append(globalScroll) }
         let space = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
-                self?.place()
+                self?.spaceChanged()
             }
         }
         let active = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.applyFullscreen(refresh: true) }
         }
-        menuObservers.append(contentsOf: [space, active])
+        let wake = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.spaceChanged() }
+        }
+        let screensWake = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.screensDidWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.spaceChanged() }
+        }
+        let policyRestored = NotificationCenter.default.addObserver(forName: Self.spaceSyncNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.spaceChanged() }
+        }
+        menuObservers.append(contentsOf: [space, active, wake, screensWake, policyRestored])
 
         if let up = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseUp, handler: { [weak self] _ in
             MainActor.assumeIsolated { self?.dragEnded() }
@@ -582,8 +649,8 @@ final class IslandController {
             return
         }
         if !panel.isOnActiveSpace { showOnEverySpace(force: true) }
-        if model.prefs.followPointerDisplay, !model.isExpanded, let screen, !NSMouseInRect(point, screen.frame, false) {
-            place()
+        if (model.prefs.followPointerDisplay || model.prefs.islandScreen == .all), !model.isExpanded, let screen, !NSMouseInRect(point, screen.frame, false) {
+            place(refreshFullscreen: true)
         }
         updateClickThrough(point)
         if dragging { detectFileDrag(at: point) }
@@ -752,8 +819,27 @@ final class IslandController {
 
         NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)
             .receive(on: RunLoop.main)
-            .sink { [weak self] _ in self?.place() }
+            .sink { [weak self] _ in self?.place(refreshFullscreen: true) }
             .store(in: &bag)
+    }
+
+    static let spaceSyncNotification = Notification.Name("dev.mochy.spaceSync")
+
+    private func spaceChanged() {
+        fullscreenChecked = .distantPast
+        place(refreshFullscreen: true)
+        verifySpaceWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.verifySpaceWork = nil
+            self.applyFullscreen(refresh: true)
+            guard !self.hiddenForFullscreen else { return }
+            if !self.panel.isVisible || !self.panel.isOnActiveSpace {
+                self.reattachToActiveSpace(bypassCooldown: true)
+            }
+        }
+        verifySpaceWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: work)
     }
 
     private func expansionChanged(_ expanded: Bool) {
@@ -761,7 +847,19 @@ final class IslandController {
         openWork?.cancel()
         openWork = nil
         if expanded {
-            showOnEverySpace(force: true)
+            applyFullscreen(refresh: true)
+            if hiddenForFullscreen {
+                model.collapse()
+                return
+            }
+            if let target = chooseScreen(), target.frame != screen?.frame {
+                place(refreshFullscreen: false)
+            }
+            if !panel.isOnActiveSpace {
+                reattachToActiveSpace(bypassCooldown: true)
+            } else {
+                showOnEverySpace(force: true)
+            }
             if model.wantsKeyboard || model.tab == .clipboard || model.tab == .ideaBin {
                 rememberFrontApp()
                 panel.makeKey()
@@ -775,7 +873,7 @@ final class IslandController {
             if panel.isKeyWindow {
                 // Ordering out here dropped the panel off every desktop except the one it was closed on.
                 panel.resignKey()
-                if !model.keepApplicationFocus, let front = model.previousFrontApp, front.bundleIdentifier != Bundle.main.bundleIdentifier {
+                if NSApp.isActive, !model.keepApplicationFocus, let front = model.previousFrontApp, front.bundleIdentifier != Bundle.main.bundleIdentifier {
                     front.activate()
                 }
             }

@@ -198,5 +198,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
         guard (notification.object as? NSWindow) === settingsWindow else { return }
         NSApp.setActivationPolicy(.accessory)
+        NotificationCenter.default.post(name: IslandController.spaceSyncNotification, object: nil)
     }
 }

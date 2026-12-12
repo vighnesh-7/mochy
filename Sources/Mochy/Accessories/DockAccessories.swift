@@ -284,7 +284,11 @@ final class AccessoryChrome {
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.syncDock() }
             .store(in: &bag)
-        NotificationCenter.default.publisher(for: NSWorkspace.activeSpaceDidChangeNotification)
+        NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.activeSpaceDidChangeNotification)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.syncDock() }
+            .store(in: &bag)
+        NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification)
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.syncDock() }
             .store(in: &bag)
