@@ -253,7 +253,19 @@ final class AccessoryChrome {
     private var menuTargets: [StatusClick] = []
     private var escapeMonitor: Any?
     private var armOutside: DispatchWorkItem?
-    private var dockPresentation = 0
+    private var verifySpaceWork: DispatchWorkItem?
+    private var rejoinWorks: [DockSlot: DispatchWorkItem] = [:]
+    private var lastReattachAt: [DockSlot: Date] = [:]
+
+    private enum DockSlot: Hashable {
+        case right
+        case left
+        case popover
+        case banner
+    }
+
+    private static let spaceBehavior: NSWindow.CollectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
+    private static let moveSpaceBehavior: NSWindow.CollectionBehavior = [.moveToActiveSpace, .stationary, .fullScreenAuxiliary, .ignoresCycle]
 
     init(model: AppModel) {
         self.model = model
@@ -282,19 +294,27 @@ final class AccessoryChrome {
             .store(in: &bag)
         NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)
             .receive(on: RunLoop.main)
-            .sink { [weak self] _ in self?.syncDock() }
+            .sink { [weak self] _ in self?.spaceChanged() }
             .store(in: &bag)
         NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.activeSpaceDidChangeNotification)
             .receive(on: RunLoop.main)
-            .sink { [weak self] _ in self?.syncDock() }
+            .sink { [weak self] _ in self?.spaceChanged() }
             .store(in: &bag)
         NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification)
             .receive(on: RunLoop.main)
-            .sink { [weak self] _ in self?.syncDock() }
+            .sink { [weak self] _ in self?.spaceChanged() }
+            .store(in: &bag)
+        NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.screensDidWakeNotification)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.spaceChanged() }
             .store(in: &bag)
         NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
             .receive(on: RunLoop.main)
-            .sink { [weak self] _ in self?.syncDock() }
+            .sink { [weak self] _ in self?.spaceChanged() }
+            .store(in: &bag)
+        NotificationCenter.default.publisher(for: IslandController.spaceSyncNotification)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.spaceChanged() }
             .store(in: &bag)
         escapeMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self, self.popover?.isVisible == true else { return event }
@@ -321,7 +341,13 @@ final class AccessoryChrome {
 
     func teardown() {
         audio.stop()
-        dismissPopover()
+        bannerWork?.cancel()
+        bannerWork = nil
+        verifySpaceWork?.cancel()
+        verifySpaceWork = nil
+        rejoinWorks.values.forEach { $0.cancel() }
+        rejoinWorks.removeAll()
+        dismissPopover(reactivatePrevious: false)
         [rightPanel, leftPanel, banner].forEach { $0?.orderOut(nil) }
         if let todoItem { NSStatusBar.system.removeStatusItem(todoItem) }
         if let clipboardItem { NSStatusBar.system.removeStatusItem(clipboardItem) }
@@ -361,16 +387,35 @@ final class AccessoryChrome {
 
     // MARK: Dock chips
 
+    private func spaceChanged() {
+        syncDock()
+        reconcileDockSpaces(bypassCooldown: false)
+        verifySpaceWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.verifySpaceWork = nil
+                self.syncDock()
+                self.reconcileDockSpaces(bypassCooldown: true)
+            }
+        }
+        verifySpaceWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: work)
+    }
+
     private func syncDock() {
         guard model.prefs.dockShortcutsEnabled else {
-            dockPresentation += 1
+            cancelRejoin(.right)
+            cancelRejoin(.left)
             rightPanel?.orderOut(nil)
+            rightPanel = nil
             leftPanel?.orderOut(nil)
+            leftPanel = nil
             if popover?.isVisible == true { dismissPopover() }
             return
         }
-        let screen = NSScreen.main ?? NSScreen.screens[0]
-        let dock = DockGeometry.frame(on: screen)
+        let dock = DockGeometry.frame()
+        guard let screen = targetScreen(forDock: dock) else { return }
         let scale = CGFloat(min(max(model.prefs.dockIconScale, 0.5), 1))
         let panelH: CGFloat = 60 * scale
         let chipW: CGFloat = 60 * scale
@@ -433,7 +478,7 @@ final class AccessoryChrome {
             host(view, in: panel, card: false)
             let x = clampX(clampX(alignedRightX(width), width: width) + shiftRight, width: width)
             panel.setFrame(NSRect(x: x, y: y, width: width, height: panelH), display: true)
-            presentOnEverySpace(panel)
+            presentOnEverySpace(panel, slot: .right)
         }
 
         if model.prefs.dockAudio, let name = audio.connectedName {
@@ -449,22 +494,22 @@ final class AccessoryChrome {
             ).environment(\.colorScheme, .dark), in: panel, card: false)
             let x = clampX(clampX(alignedLeftX, width: chipW) + shiftLeft, width: chipW)
             panel.setFrame(NSRect(x: x, y: y, width: chipW, height: panelH), display: true)
-            presentOnEverySpace(panel)
+            presentOnEverySpace(panel, slot: .left)
         } else {
+            cancelRejoin(.left)
             leftPanel?.orderOut(nil)
             leftPanel = nil
         }
     }
 
     private func showAudioBanner(_ name: String) {
-        guard model.prefs.dockAudio else { return }
-        let screen = NSScreen.main ?? NSScreen.screens[0]
+        guard model.prefs.dockAudio, let screen = targetScreen(forDock: DockGeometry.frame()) else { return }
         let vis = screen.visibleFrame
         let panel = reuse(&banner, size: CGSize(width: 236, height: 56))
         host(AudioConnectBanner(name: name, airPods: audio.isAirPods).environment(\.colorScheme, .dark), in: panel)
         let y = (leftPanel?.frame.maxY ?? vis.minY) + 10
         panel.setFrameOrigin(NSPoint(x: vis.minX + 14, y: y))
-        presentOnEverySpace(panel, force: true)
+        presentOnEverySpace(panel, slot: .banner, force: true)
         bannerWork?.cancel()
         let work = DispatchWorkItem { [weak self] in
             self?.banner?.orderOut(nil)
@@ -480,9 +525,15 @@ final class AccessoryChrome {
     private var popoverKind: Kind?
 
     private func togglePopover(_ kind: Kind, from item: NSStatusItem? = nil, anchor: NSPoint? = nil) {
-        if popover?.isVisible == true {
-            dismissPopover()
-            return
+        if let current = popover, current.isVisible {
+            if current.isOnActiveSpace {
+                dismissPopover()
+                return
+            }
+            dismissPopover(reactivatePrevious: false)
+        }
+        if item == nil {
+            syncDock()
         }
         if let front = NSWorkspace.shared.frontmostApplication,
            front.bundleIdentifier != Bundle.main.bundleIdentifier
@@ -506,13 +557,16 @@ final class AccessoryChrome {
             let rect = button.convert(button.bounds, to: nil)
             let screen = window.convertToScreen(rect)
             panel.setFrameOrigin(NSPoint(x: screen.midX - size.width + 28, y: screen.minY - size.height - 8))
-        } else if let right = rightPanel {
+        } else if let right = rightPanel, right.isVisible {
             panel.setFrameOrigin(NSPoint(x: right.frame.maxX - size.width, y: right.frame.maxY + 8))
+        } else if let screen = targetScreen(forDock: DockGeometry.frame()) {
+            let vis = screen.visibleFrame
+            panel.setFrameOrigin(NSPoint(x: vis.midX - size.width / 2, y: vis.midY - size.height / 2))
         } else {
             panel.center()
         }
-        presentOnEverySpace(panel, force: true)
-        panel.makeKey()
+        let activePanel = activateOnCurrentSpace(panel, slot: .popover)
+        activePanel.makeKey()
         if kind == .clipboard { NSApp.activate(ignoringOtherApps: true) }
         installOutside()
     }
@@ -529,10 +583,11 @@ final class AccessoryChrome {
         model.pastePlainText(item.text)
     }
 
-    private func dismissPopover() {
+    private func dismissPopover(reactivatePrevious: Bool = true) {
         popoverKind = nil
         armOutside?.cancel()
         armOutside = nil
+        cancelRejoin(.popover)
         (popover as? AccessoryPanel)?.acceptsKey = false
         popover?.makeFirstResponder(nil)
         popover?.orderOut(nil)
@@ -540,19 +595,20 @@ final class AccessoryChrome {
         model.todo.commitCompleted()
         if let outsideMonitor { NSEvent.removeMonitor(outsideMonitor) }
         outsideMonitor = nil
-        if let front = model.previousFrontApp, front.bundleIdentifier != Bundle.main.bundleIdentifier {
+        if reactivatePrevious, NSApp.isActive, let front = model.previousFrontApp, front.bundleIdentifier != Bundle.main.bundleIdentifier {
             front.activate()
         }
+        model.previousFrontApp = nil
     }
 
     /// The chip stays the key window after the card closes, so the blue focus ring remains and Space opens it again.
     private func releaseShortcutFocus() {
-        for panel in [rightPanel, leftPanel] {
+        for (slot, panel) in [(DockSlot.right, rightPanel), (DockSlot.left, leftPanel)] {
             guard let panel else { continue }
             (panel as? AccessoryPanel)?.acceptsKey = false
             panel.makeFirstResponder(nil)
             if panel.isKeyWindow { panel.resignKey() }
-            presentOnEverySpace(panel)
+            presentOnEverySpace(panel, slot: slot)
         }
     }
 
@@ -576,21 +632,159 @@ final class AccessoryChrome {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: work)
     }
 
-    /// Keep a dock panel on every desktop. Clearing collection behavior here was releasing the panel the next time the shortcut was toggled.
-    private func presentOnEverySpace(_ panel: NSPanel, force: Bool = false) {
-        let behavior: NSWindow.CollectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
-        panel.collectionBehavior = behavior
-        guard force || !panel.isVisible || !panel.isOnActiveSpace else { return }
-        let generation = dockPresentation
-        let stuck = panel
-        DispatchQueue.main.async { [weak stuck] in
-            MainActor.assumeIsolated {
-                guard generation == self.dockPresentation, let stuck else { return }
-                guard self.model.prefs.dockShortcutsEnabled || stuck === self.banner else { return }
-                stuck.collectionBehavior = behavior
-                stuck.orderFrontRegardless()
+    private func targetScreen(forDock dock: NSRect?) -> NSScreen? {
+        let screens = NSScreen.screens
+        guard !screens.isEmpty else { return nil }
+        if let dock {
+            let center = NSPoint(x: dock.midX, y: dock.midY)
+            if let match = screens.first(where: { $0.frame.contains(center) }) ?? screens.first(where: { $0.frame.intersects(dock) }) {
+                return match
             }
         }
+        return NSScreen.main ?? screens.first(where: { $0.safeAreaInsets.top > 0 }) ?? screens[0]
+    }
+
+    private func slotPanel(_ slot: DockSlot) -> NSPanel? {
+        switch slot {
+        case .right: rightPanel
+        case .left: leftPanel
+        case .popover: popover
+        case .banner: banner
+        }
+    }
+
+    private func setSlotPanel(_ slot: DockSlot, to panel: NSPanel?) {
+        switch slot {
+        case .right: rightPanel = panel
+        case .left: leftPanel = panel
+        case .popover: popover = panel
+        case .banner: banner = panel
+        }
+    }
+
+    private func shouldKeepVisible(_ slot: DockSlot) -> Bool {
+        switch slot {
+        case .right: model.prefs.dockShortcutsEnabled && (model.prefs.dockTodo || model.prefs.dockClipboard)
+        case .left: model.prefs.dockShortcutsEnabled && model.prefs.dockAudio && audio.connectedName != nil
+        case .popover: popoverKind != nil
+        case .banner: model.prefs.dockAudio
+        }
+    }
+
+    private func cancelRejoin(_ slot: DockSlot) {
+        rejoinWorks[slot]?.cancel()
+        rejoinWorks[slot] = nil
+    }
+
+    private func reconcileDockSpaces(bypassCooldown: Bool) {
+        let entries: [(DockSlot, NSPanel?)] = [
+            (.right, rightPanel),
+            (.left, leftPanel),
+            (.popover, popover),
+            (.banner, banner),
+        ]
+        for (slot, panel) in entries {
+            guard let panel, panel.isVisible, shouldKeepVisible(slot) else { continue }
+            guard rejoinWorks[slot] == nil else { continue }
+            if panel.collectionBehavior != Self.spaceBehavior {
+                panel.collectionBehavior = Self.spaceBehavior
+            }
+            if !panel.isOnActiveSpace {
+                reattachToActiveSpace(panel, slot: slot, bypassCooldown: bypassCooldown)
+            }
+        }
+    }
+
+    /// Keep a dock panel on every desktop. Reattaches or rebuilds if WindowServer leaves it pinned to a stale Space.
+    private func presentOnEverySpace(_ panel: NSPanel, slot: DockSlot, force: Bool = false) {
+        if rejoinWorks[slot] == nil, panel.collectionBehavior != Self.spaceBehavior {
+            panel.collectionBehavior = Self.spaceBehavior
+        }
+        if !panel.isVisible {
+            panel.orderFrontRegardless()
+        }
+        if !panel.isOnActiveSpace {
+            reattachToActiveSpace(panel, slot: slot)
+        } else if force {
+            panel.orderFrontRegardless()
+        }
+    }
+
+    /// Synchronously binds a panel onto the active Space before focusing it, then restores all-space membership.
+    @discardableResult
+    private func activateOnCurrentSpace(_ panel: NSPanel, slot: DockSlot) -> NSPanel {
+        cancelRejoin(slot)
+        panel.orderOut(nil)
+        panel.collectionBehavior = Self.moveSpaceBehavior
+        panel.orderFrontRegardless()
+
+        var active = panel
+        if !active.isOnActiveSpace {
+            active = rebuildPanel(for: slot, behavior: Self.moveSpaceBehavior) ?? active
+        }
+        scheduleSpaceRestore(for: active, slot: slot)
+        return active
+    }
+
+    /// Detaches a Space-pinned panel from its stale Space and moves it to the active Space before restoring all-space membership.
+    private func reattachToActiveSpace(_ panel: NSPanel, slot: DockSlot, bypassCooldown: Bool = false) {
+        let now = Date()
+        if !bypassCooldown, let last = lastReattachAt[slot], now.timeIntervalSince(last) <= 0.35 {
+            return
+        }
+        lastReattachAt[slot] = now
+        cancelRejoin(slot)
+
+        if panel.isKeyWindow {
+            panel.resignKey()
+        }
+        panel.orderOut(nil)
+        panel.collectionBehavior = Self.moveSpaceBehavior
+        panel.orderFrontRegardless()
+        scheduleSpaceRestore(for: panel, slot: slot)
+    }
+
+    private func scheduleSpaceRestore(for panel: NSPanel, slot: DockSlot) {
+        let work = DispatchWorkItem { [weak self, weak panel] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.rejoinWorks[slot] = nil
+                guard let panel, self.slotPanel(slot) === panel, self.shouldKeepVisible(slot) else { return }
+                panel.collectionBehavior = Self.spaceBehavior
+                if !panel.isVisible || !panel.isOnActiveSpace {
+                    self.rebuildPanel(for: slot)
+                }
+            }
+        }
+        rejoinWorks[slot] = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08, execute: work)
+    }
+
+    @discardableResult
+    private func rebuildPanel(for slot: DockSlot, behavior: NSWindow.CollectionBehavior? = nil) -> NSPanel? {
+        guard let oldPanel = slotPanel(slot), shouldKeepVisible(slot) else { return nil }
+        let frame = oldPanel.frame
+        let level = oldPanel.level
+        let hasShadow = oldPanel.hasShadow
+        let acceptsKey = (oldPanel as? AccessoryPanel)?.acceptsKey ?? false
+        let wasKey = oldPanel.isKeyWindow
+        let content = oldPanel.contentView
+        if wasKey { oldPanel.resignKey() }
+        oldPanel.contentView = nil
+        oldPanel.orderOut(nil)
+
+        var freshSlot: NSPanel?
+        let fresh = reuse(&freshSlot, size: frame.size)
+        fresh.level = level
+        fresh.hasShadow = hasShadow
+        (fresh as? AccessoryPanel)?.acceptsKey = acceptsKey
+        fresh.collectionBehavior = behavior ?? Self.spaceBehavior
+        fresh.setFrame(frame, display: true)
+        fresh.contentView = content
+        setSlotPanel(slot, to: fresh)
+        fresh.orderFrontRegardless()
+        if wasKey { fresh.makeKey() }
+        return fresh
     }
 
     private func reuse(_ slot: inout NSPanel?, size: CGSize) -> NSPanel {
@@ -600,7 +794,7 @@ final class AccessoryChrome {
         panel.hasShadow = true
         panel.level = .statusBar
         panel.ignoresMouseEvents = false
-        panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
+        panel.collectionBehavior = Self.spaceBehavior
         panel.hidesOnDeactivate = false
         panel.isMovable = false
         panel.sharingType = model.prefs.hideIslandFromScreenshots ? .none : .readWrite
@@ -644,7 +838,7 @@ private final class FirstMouseHostingView<Content: View>: NSHostingView<Content>
 }
 
 enum DockGeometry {
-    static func frame(on screen: NSScreen) -> NSRect? {
+    static func frame(on _: NSScreen? = nil) -> NSRect? {
         guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return nil }
         var best: NSRect?
         for window in list {
@@ -654,7 +848,7 @@ enum DockGeometry {
             let height = bounds["Height"] ?? 0
             if width < 40 || height < 32 { continue }
             let quartz = CGRect(x: bounds["X"] ?? 0, y: bounds["Y"] ?? 0, width: width, height: height)
-            let rect = cocoa(quartz)
+            guard let rect = cocoa(quartz) else { continue }
             if best == nil || rect.width * rect.height > best!.width * best!.height {
                 best = rect
             }
@@ -662,8 +856,10 @@ enum DockGeometry {
         return best
     }
 
-    private static func cocoa(_ quartz: CGRect) -> NSRect {
-        let primary = NSScreen.screens.first { $0.frame.origin == .zero } ?? NSScreen.main ?? NSScreen.screens[0]
+    private static func cocoa(_ quartz: CGRect) -> NSRect? {
+        let screens = NSScreen.screens
+        guard !screens.isEmpty else { return nil }
+        let primary = screens.first { $0.frame.origin == .zero } ?? NSScreen.main ?? screens[0]
         return NSRect(
             x: quartz.origin.x,
             y: primary.frame.maxY - quartz.origin.y - quartz.height,

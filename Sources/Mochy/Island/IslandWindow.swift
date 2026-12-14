@@ -219,6 +219,7 @@ final class IslandController {
         panel.hidesOnDeactivate = false
         panel.isMovable = false
         panel.becomesKeyOnlyIfNeeded = true
+        panel.acceptsMouseMovedEvents = true
         panel.animationBehavior = .none
         panel.ignoresMouseEvents = true
         return panel
@@ -355,9 +356,13 @@ final class IslandController {
 
     private var hoverRect: NSRect {
         if model.isExpanded || model.alert != nil { return islandRect.insetBy(dx: -4, dy: -4) }
-        // The pointer cannot enter the camera housing, so the target includes the band just under it.
+        // The pointer cannot enter the camera housing, and NSRect.contains excludes maxY.
+        // Cover at least the physical notch plus forgiving shoulders, bottom band, and top edge.
+        guard let frame = screen?.frame else { return .zero }
         let rect = islandRect
-        return NSRect(x: rect.minX - 14, y: rect.minY - 22, width: rect.width + 28, height: rect.height + 22)
+        let width = max(rect.width, model.notch.width + 2 * model.cornerRadii.top) + 36
+        let height = max(rect.height, model.notch.height)
+        return NSRect(x: frame.midX - width / 2, y: frame.maxY - height - 24, width: width, height: height + 28)
     }
 
     /// Where a hover may open the island. An alert hangs below the notch; that banner is for its own buttons.
@@ -365,7 +370,8 @@ final class IslandController {
         guard !model.isExpanded, model.alert != nil, let frame = screen?.frame else { return hoverRect }
         let height = max(model.notch.height, 22)
         let rect = islandRect
-        return NSRect(x: rect.minX, y: frame.maxY - height, width: rect.width, height: height)
+        let width = max(rect.width, model.notch.width + 2 * model.cornerRadii.top) + 28
+        return NSRect(x: frame.midX - width / 2, y: frame.maxY - height, width: width, height: height + 4)
     }
 
     /// Fullscreen apps cover the display. The island stays hidden, and moving toward the camera does not open it.
@@ -446,15 +452,16 @@ final class IslandController {
             MainActor.assumeIsolated { self?.pointerMoved(dragging: event.type == .leftMouseDragged) }
         }) { monitors.append(global) }
         // A global mouse monitor can stop arriving after sleep or a long session. This only acts while the pointer is near the menu bar.
-        let hoverWatch = Timer(timeInterval: 0.2, repeats: true) { [weak self] _ in
+        let hoverWatch = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self, let target = self.chooseScreen() else { return }
                 guard NSEvent.mouseLocation.y > target.frame.maxY - 90 else { return }
                 self.snapToNotchIfNeeded()
-                self.pointerMoved(dragging: false)
+                let dragging = (NSEvent.pressedMouseButtons & 1) != 0
+                self.pointerMoved(dragging: dragging)
             }
         }
-        hoverWatch.tolerance = 0.08
+        hoverWatch.tolerance = 0.03
         RunLoop.main.add(hoverWatch, forMode: .common)
         self.hoverWatch = hoverWatch
         if let local = NSEvent.addLocalMonitorForEvents(matching: moves, handler: { [weak self] event in
@@ -662,26 +669,26 @@ final class IslandController {
             cancelClose()
             pointerVisited = true
             resetIdleTimer()
-        } else if openHoverRect.contains(point), model.prefs.openOnHover, !dragging, openWork == nil {
-            let work = DispatchWorkItem { [weak self] in
-                guard let self else { return }
-                self.openWork = nil
-                self.applyFullscreen(refresh: true)
-                guard !self.hiddenForFullscreen else { return }
-                guard self.openHoverRect.contains(NSEvent.mouseLocation), !self.model.isExpanded else { return }
-                self.pointerVisited = true
-                self.model.expand()
-                if self.model.prefs.hapticFeedback { hapticHover() }
+        } else if openHoverRect.contains(point), model.prefs.openOnHover, !dragging {
+            cancelClose()
+            if openWork == nil {
+                let work = DispatchWorkItem { [weak self] in
+                    guard let self else { return }
+                    self.openWork = nil
+                    self.applyFullscreen(refresh: true)
+                    guard !self.hiddenForFullscreen else { return }
+                    guard self.openHoverRect.contains(NSEvent.mouseLocation), !self.model.isExpanded else { return }
+                    self.pointerVisited = true
+                    self.model.expand()
+                    if self.model.prefs.hapticFeedback { hapticHover() }
+                }
+                openWork = work
+                DispatchQueue.main.asyncAfter(deadline: .now() + model.prefs.hoverDelay, execute: work)
             }
-            openWork = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + model.prefs.hoverDelay, execute: work)
         } else if hoverRect.contains(point) {
-            // The pointer is on the alert banner. Keep Reveal and Dismiss clickable.
+            // The pointer is on the alert banner or dragging over it. Keep Reveal and Dismiss clickable.
             openWork?.cancel()
             openWork = nil
-            cancelClose()
-        } else if menuWindowOpen() {
-            model.menuTracking = true
             cancelClose()
         } else if menuWindowOpen() {
             model.menuTracking = true
