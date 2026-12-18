@@ -356,21 +356,20 @@ final class IslandController {
 
     private var hoverRect: NSRect {
         if model.isExpanded || model.alert != nil { return islandRect.insetBy(dx: -4, dy: -4) }
-        // The pointer cannot enter the camera housing, and NSRect.contains excludes maxY.
-        // Cover at least the physical notch plus forgiving shoulders, bottom band, and top edge.
+        // Keep the collapsed trigger aligned with the visible notch/pill so hovering Chrome tabs below the menu bar never expands it.
+        // NSRect.contains excludes maxY, so extend +4 above frame.maxY to catch the top pixel edge.
         guard let frame = screen?.frame else { return .zero }
         let rect = islandRect
-        let width = max(rect.width, model.notch.width + 2 * model.cornerRadii.top) + 36
+        let width = max(rect.width, model.notch.width + 2 * model.cornerRadii.top)
         let height = max(rect.height, model.notch.height)
-        return NSRect(x: frame.midX - width / 2, y: frame.maxY - height - 24, width: width, height: height + 28)
+        return NSRect(x: frame.midX - width / 2, y: frame.maxY - height, width: width, height: height + 4)
     }
 
     /// Where a hover may open the island. An alert hangs below the notch; that banner is for its own buttons.
     private var openHoverRect: NSRect {
         guard !model.isExpanded, model.alert != nil, let frame = screen?.frame else { return hoverRect }
         let height = max(model.notch.height, 22)
-        let rect = islandRect
-        let width = max(rect.width, model.notch.width + 2 * model.cornerRadii.top) + 28
+        let width = model.notch.width + 2 * model.cornerRadii.top
         return NSRect(x: frame.midX - width / 2, y: frame.maxY - height, width: width, height: height + 4)
     }
 
