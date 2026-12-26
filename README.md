@@ -45,6 +45,7 @@
 - **Modular Bento Dashboard**: Personalize your Home tab with drag-and-reorder cards: Now Playing, Today Calendar, Quick Controls, To-Dos, and Battery Hardware Vitals.
 - **Idea Bin**: Rapid capture form for ideas, plain text input, image paste from clipboard. Add rating to ideas and save them for later.
 - **Dock Glass Accessories**: Standalone floating frosted-glass chips anchored beside the macOS Dock with customizable depth, offset, translucency, and light reflections.
+- **Trackpad Edge Controls**: Hold **Control (`⌃`)** and slide vertically along the extreme left or right edge of your Mac trackpad to smoothly adjust display **Brightness** and system **Volume** via Apple's native HUDs.
 - **100% Native**: Handcrafted in Swift, SwiftUI, AppKit, and Carbon HotKeys with zero web views, zero Electron bloat, instantaneous launch, and battery-friendly background idle states.
 - **Ultra-Low Energy Impact**: Engineered to stay at most under 5 units in macOS Activity Monitor over a 12-hour power sprint.
 
@@ -121,6 +122,17 @@ Mochy breaks beyond the notch with independent **Dock Accessories**, frosted-gla
 
 ---
 
+## Trackpad Edge Controls
+
+Adjust display brightness and system audio without reaching for function keys by sliding vertically along the outer edges of your MacBook trackpad or Magic Trackpad:
+
+- **Control-Gated Activation**: Press and hold **Control (`⌃`)**, then drag up or down on either extreme side edge (configurable option to omit the modifier if desired).
+- **Swappable Left / Right Mapping**: Defaults to **Left Edge → Brightness** and **Right Edge → Volume**, with paired toggles in Settings so changing one side automatically swaps the other.
+- **Smooth HUD & Pointer Freeze**: Drives smooth proportional adjustments with Apple's native system HUD while freezing pointer drift during the drag and releasing immediately on lift or key release.
+- **Live Edge Width Preview & Haptics**: Tune active edge zone width (`2%–16%`) with a live visual trackpad preview, adjust drag sensitivity (`0.5×–2.0×`), and toggle Force Touch vibrational detents.
+
+---
+
 ## Tactile Sound Design
 
 Mochy incorporates an auditory feedback system that makes everyday interactions feel responsive and tactile. Choose custom sounds for clipboard copy events, to-do task additions, and completion:
@@ -151,6 +163,7 @@ Mochy provides a native preferences interface organized into clear sections:
 - **Island**: Hover trigger delay, mouse exit delay, idle collapse timers, screen assignment (All, Built-in, Main, External), and screenshot visibility.
 - **Appearance**: Translucency profiles, panel width and height dimensions, pill scale, ear padding, and custom cursor styling.
 - **Live Activities**: Granular toggles for Now Playing, Pomodoro, Downloads, Charging, and Caffeine.
+- **Trackpad**: Live edge-width preview (`2%–16%`), swapped left/right Brightness & Volume mapping, `Control` gating, cursor freeze, sensitivity, and haptic detents.
 - **Media Allowlist**: Control which website domains can project into the Dynamic Island (such as `youtube.com` or `x.com`).
 - **Shelf Automation**: Ingest screenshots automatically, save downloads to shelf, and configure auto-clean retention windows.
 - **Clipboard & Privacy**: Clipboard history limits, persistence across reboots, password manager exclusion, and automated tracking URL cleaner.

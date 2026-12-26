@@ -4,7 +4,7 @@ import SwiftUI
 
 enum SettingsPane: String, CaseIterable, Identifiable {
     case general, island, appearance, behavior, activities, shortcuts
-    case home, tabs, dock
+    case home, tabs, dock, trackpad
     case nowPlaying, calendar, shelf, clipboard, todo, ideaBin, pomodoro, caffeine
     case developer, about
 
@@ -21,6 +21,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .home: "Home Layout"
         case .tabs: "Island Order"
         case .dock: "Dock Shortcuts"
+        case .trackpad: "Trackpad"
         case .nowPlaying: "Now Playing"
         case .calendar: "Calendar"
         case .shelf: "Shelf"
@@ -45,6 +46,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .home: "square.grid.2x2.fill"
         case .tabs: "rectangle.3.group.fill"
         case .dock: "dock.rectangle"
+        case .trackpad: "hand.draw.fill"
         case .nowPlaying: "play.fill"
         case .calendar: "calendar"
         case .shelf: "tray.full.fill"
@@ -69,6 +71,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .home: .blue
         case .tabs: .cyan
         case .dock: .mint
+        case .trackpad: Color(red: 0xD8 / 255.0, green: 0x1E / 255.0, blue: 0xC3 / 255.0)
         case .nowPlaying: .pink
         case .calendar: .red
         case .shelf: .teal
@@ -83,7 +86,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
 
     static let groups: [[SettingsPane]] = [
         [.general, .island, .appearance, .behavior, .activities, .shortcuts],
-        [.home, .tabs, .dock],
+        [.home, .tabs, .dock, .trackpad],
         [.nowPlaying, .calendar, .shelf, .clipboard, .todo, .ideaBin, .pomodoro, .caffeine],
         [.developer, .about],
     ]
@@ -109,6 +112,8 @@ struct SettingsView: View {
                                 Group {
                                     if item == .ideaBin {
                                         CognitionMark(size: 12)
+                                    } else if item == .trackpad {
+                                        TrackpadEdgeMark(size: 13)
                                     } else {
                                         Image(systemName: item.symbol)
                                             .font(.system(size: 10.5, weight: .semibold))
@@ -149,6 +154,7 @@ private struct PaneContent: View {
             case .home: HomeLayoutPane()
             case .tabs: TabsPane()
             case .dock: DockPane()
+            case .trackpad: TrackpadPane(volume: model.volume, brightness: model.brightness)
             case .nowPlaying: NowPlayingPane(media: model.nowPlaying)
             case .calendar: CalendarPane(calendar: model.calendar)
             case .shelf: ShelfPane(shelf: model.shelf)
@@ -1126,6 +1132,239 @@ struct AboutPane: View {
                 Button("Quit Mochy") { NSApp.terminate(nil) }
             }
         }
+    }
+}
+
+private struct TrackpadEdgeMark: View {
+    private static let image: NSImage? = {
+        guard let url = Bundle.main.url(forResource: "TrackpadEdge", withExtension: "png"),
+              let img = NSImage(contentsOf: url)
+        else { return nil }
+        img.isTemplate = true
+        return img
+    }()
+
+    let size: CGFloat
+
+    var body: some View {
+        if let image = Self.image {
+            Image(nsImage: image)
+                .renderingMode(.template)
+                .resizable()
+                .interpolation(.high)
+                .aspectRatio(contentMode: .fit)
+                .frame(width: size, height: size)
+        } else {
+            Image(systemName: "hand.draw.fill")
+                .font(.system(size: size * 0.8, weight: .semibold))
+        }
+    }
+}
+
+private struct TrackpadPane: View {
+    @EnvironmentObject var model: AppModel
+    @ObservedObject var volume: VolumeMonitor
+    @ObservedObject var brightness: BrightnessMonitor
+    private let accent = Color(red: 0xD8 / 255.0, green: 0x1E / 255.0, blue: 0xC3 / 255.0)
+
+    private var rightEdgeBinding: Binding<TrackpadEdgeTarget> {
+        Binding(
+            get: { model.prefs.trackpadLeftEdge.opposite },
+            set: { model.prefs.trackpadLeftEdge = $0.opposite }
+        )
+    }
+
+    var body: some View {
+        Form {
+            Section {
+                HStack(spacing: 12) {
+                    TrackpadEdgeMark(size: 20)
+                        .foregroundStyle(.white)
+                        .frame(width: 34, height: 34)
+                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(accent.gradient))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Trackpad Edge HUD Controls")
+                            .font(.headline)
+                        Text("Hold Control (⌃) and slide up or down along either extreme edge of your trackpad to adjust Brightness and Volume.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .padding(.vertical, 2)
+                Toggle("Enable Trackpad Edge Controls", isOn: $model.prefs.trackpadEdgeControls)
+                Toggle("Require Holding Control Key (⌃)", isOn: $model.prefs.trackpadEdgeRequireControl)
+                    .disabled(!model.prefs.trackpadEdgeControls)
+                Toggle("Vibrational Feedback When Adjusting", isOn: $model.prefs.trackpadEdgeHaptics)
+                    .disabled(!model.prefs.trackpadEdgeControls)
+                Toggle("Freeze Cursor During Edge Drag", isOn: $model.prefs.trackpadEdgeFreezeCursor)
+                    .disabled(!model.prefs.trackpadEdgeControls)
+            } footer: {
+                Text("Holding Control before touching a trackpad edge prevents accidental triggers during normal scrolling or pointing and freezes the pointer cleanly.")
+            }
+
+            Section("Edge Tuning") {
+                TrackpadEdgePreview(
+                    edgeFraction: min(max(model.prefs.trackpadEdgeWidth, 0.02), 0.16),
+                    leftTarget: model.prefs.trackpadLeftEdge,
+                    brightnessLevel: brightness.level,
+                    volumeLevel: volume.muted ? 0 : volume.level,
+                    enabled: model.prefs.trackpadEdgeControls
+                )
+                .padding(.vertical, 4)
+
+                PrefSlider(title: "Edge Zone Width", value: $model.prefs.trackpadEdgeWidth, range: 0.02 ... 0.16, step: 0.01) {
+                    String(format: "%.0f%%", $0 * 100)
+                }
+                PrefSlider(title: "Drag Sensitivity", value: $model.prefs.trackpadEdgeSensitivity, range: 0.5 ... 2.0, step: 0.1) {
+                    String(format: "%.1f×", $0)
+                }
+            }
+            .disabled(!model.prefs.trackpadEdgeControls)
+
+            Section {
+                Picker("Left Trackpad Edge", selection: $model.prefs.trackpadLeftEdge) {
+                    ForEach(TrackpadEdgeTarget.allCases) { target in
+                        Label(target.title, systemImage: target.symbol).tag(target)
+                    }
+                }
+                .pickerStyle(.segmented)
+
+                Picker("Right Trackpad Edge", selection: rightEdgeBinding) {
+                    ForEach(TrackpadEdgeTarget.allCases) { target in
+                        Label(target.title, systemImage: target.symbol).tag(target)
+                    }
+                }
+                .pickerStyle(.segmented)
+            } header: {
+                Text("Edge Mapping")
+            } footer: {
+                Text("Each side maps to a separate system control. Changing one side automatically swaps the other.")
+            }
+            .disabled(!model.prefs.trackpadEdgeControls)
+        }
+    }
+}
+
+private struct TrackpadEdgePreview: View {
+    let edgeFraction: Double
+    let leftTarget: TrackpadEdgeTarget
+    let brightnessLevel: Float
+    let volumeLevel: Float
+    let enabled: Bool
+
+    var body: some View {
+        let rightTarget = leftTarget.opposite
+        let clampedEdge = min(max(edgeFraction, 0.02), 0.16)
+        let edgePercent = Int((clampedEdge * 100).rounded())
+        let centerPercent = max(0, 100 - 2 * edgePercent)
+
+        VStack(spacing: 8) {
+            GeometryReader { geo in
+                let gap: CGFloat = 5
+                let innerW = max(120, geo.size.width - 16 - 2 * gap)
+                let sideW = max(10, innerW * CGFloat(clampedEdge))
+                let centerW = max(40, innerW - 2 * sideW)
+
+                HStack(spacing: gap) {
+                    edgeStrip(
+                        target: leftTarget,
+                        level: level(for: leftTarget),
+                        width: sideW,
+                        height: geo.size.height - 16,
+                        accented: leftTarget == .volume
+                    )
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(Color(nsColor: .controlBackgroundColor).opacity(0.45))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .strokeBorder(Color.primary.opacity(0.12), lineWidth: 1)
+                        )
+                        .overlay {
+                            VStack(spacing: 3) {
+                                Text("Trackpad Area")
+                                    .font(.caption.weight(.medium))
+                                    .foregroundStyle(.secondary)
+                                Text("\(centerPercent)% standard cursor")
+                                    .font(.caption2.monospacedDigit())
+                                    .foregroundStyle(.tertiary)
+                            }
+                        }
+                        .frame(width: centerW, height: geo.size.height - 16)
+                    edgeStrip(
+                        target: rightTarget,
+                        level: level(for: rightTarget),
+                        width: sideW,
+                        height: geo.size.height - 16,
+                        accented: rightTarget == .volume
+                    )
+                }
+                .padding(8)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .fill(Color.black.opacity(0.32))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .strokeBorder(Color.primary.opacity(0.16), lineWidth: 1)
+                )
+            }
+            .frame(height: 176)
+            .opacity(enabled ? 1 : 0.45)
+            .animation(.easeOut(duration: 0.14), value: clampedEdge)
+
+            HStack {
+                Label("Left \(edgePercent)% · \(leftTarget.title)", systemImage: leftTarget.symbol)
+                Spacer()
+                Label("Right \(edgePercent)% · \(rightTarget.title)", systemImage: rightTarget.symbol)
+            }
+            .font(.caption.monospacedDigit())
+            .foregroundStyle(.secondary)
+        }
+    }
+
+    private func level(for target: TrackpadEdgeTarget) -> CGFloat {
+        let raw = target == .brightness ? brightnessLevel : volumeLevel
+        return CGFloat(min(max(raw, 0), 1))
+    }
+
+    @ViewBuilder
+    private func edgeStrip(target: TrackpadEdgeTarget, level: CGFloat, width: CGFloat, height: CGFloat, accented: Bool) -> some View {
+        let fillColor: Color = accented ? Color.accentColor : Color(red: 0xD8 / 255.0, green: 0x1E / 255.0, blue: 0xC3 / 255.0)
+        let corner = min(10, width * 0.35)
+        ZStack(alignment: .bottom) {
+            RoundedRectangle(cornerRadius: corner, style: .continuous)
+                .fill(Color(nsColor: .controlBackgroundColor).opacity(0.55))
+
+            RoundedRectangle(cornerRadius: corner, style: .continuous)
+                .fill(fillColor.opacity(0.85))
+                .frame(height: max(0, height * level))
+
+            if width >= 22 {
+                Image(systemName: target.symbol)
+                    .font(.system(size: min(14, width * 0.42), weight: .semibold))
+                    .foregroundStyle(.white)
+                    .shadow(color: .black.opacity(0.35), radius: 2, y: 1)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: corner, style: .continuous)
+                .strokeBorder(fillColor.opacity(0.65), lineWidth: 1)
+        )
+        .overlay(alignment: .bottom) {
+            if width >= 20 {
+                let knob = min(max(12, width * 0.56), 24)
+                let yOffset = -min(max(height * level - knob / 2, 4), max(4, height - knob - 4))
+                Circle()
+                    .fill(.white.opacity(0.95))
+                    .frame(width: knob, height: knob)
+                    .shadow(color: .black.opacity(0.35), radius: 3, y: 1)
+                    .offset(y: yOffset)
+            }
+        }
+        .frame(width: width, height: height)
     }
 }
 

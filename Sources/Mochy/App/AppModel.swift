@@ -98,6 +98,7 @@ final class AppModel: ObservableObject {
     let timer = FocusTimer()
     let volume = VolumeMonitor()
     let brightness = BrightnessMonitor()
+    lazy var trackpadEdge = TrackpadEdgeService(volume: volume, brightness: brightness)
     /// The app that was in front before the island took the keyboard, so a numbered snippet can be pasted back into it.
     var previousFrontApp: NSRunningApplication?
     let weather = WeatherService()
@@ -171,6 +172,7 @@ final class AppModel: ObservableObject {
     func stop() {
         nowPlaying.stop()
         caffeine.stop()
+        trackpadEdge.stop()
         HotKeyCenter.shared.unregisterAll()
     }
 
@@ -492,6 +494,7 @@ final class AppModel: ObservableObject {
         timer.longBreakMinutes = prefs.longBreakMinutes
         timer.roundsBeforeLongBreak = prefs.roundsBeforeLongBreak
         timer.autoStartNext = prefs.autoStartNextPhase
+        trackpadEdge.apply(preferences: prefs)
         if todo.newestOnTop != prefs.todoNewestOnTop {
             todo.newestOnTop = prefs.todoNewestOnTop
             todo.objectWillChange.send()

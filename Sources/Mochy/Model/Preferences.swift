@@ -394,6 +394,31 @@ enum CaffeineDuration: Int, CaseIterable, Identifiable, Codable {
     }
 }
 
+enum TrackpadEdgeTarget: String, Codable, CaseIterable, Identifiable {
+    case brightness
+    case volume
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .brightness: "Brightness"
+        case .volume: "Volume"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .brightness: "sun.max.fill"
+        case .volume: "speaker.wave.2.fill"
+        }
+    }
+
+    var opposite: Self {
+        self == .brightness ? .volume : .brightness
+    }
+}
+
 struct Preferences: Codable, Equatable {
     // General
     var launchAtLogin = false
@@ -522,6 +547,15 @@ struct Preferences: Codable, Equatable {
 
     // Custom Command
     var customZshCommand = ""
+
+    // Trackpad Edge Controls
+    var trackpadEdgeControls = true
+    var trackpadLeftEdge: TrackpadEdgeTarget = .brightness
+    var trackpadEdgeRequireControl = true
+    var trackpadEdgeFreezeCursor = true
+    var trackpadEdgeHaptics = true
+    var trackpadEdgeWidth: Double = 0.09
+    var trackpadEdgeSensitivity: Double = 1.0
 
     // API
     var apiEnabled = false
@@ -672,6 +706,15 @@ extension Preferences {
         take(.caffeineKeepsDisplayOn, &caffeineKeepsDisplayOn)
         take(.caffeineDefault, &caffeineDefault)
         take(.customZshCommand, &customZshCommand)
+        take(.trackpadEdgeControls, &trackpadEdgeControls)
+        take(.trackpadLeftEdge, &trackpadLeftEdge)
+        take(.trackpadEdgeRequireControl, &trackpadEdgeRequireControl)
+        take(.trackpadEdgeFreezeCursor, &trackpadEdgeFreezeCursor)
+        take(.trackpadEdgeHaptics, &trackpadEdgeHaptics)
+        take(.trackpadEdgeWidth, &trackpadEdgeWidth)
+        trackpadEdgeWidth = min(max(trackpadEdgeWidth, 0.02), 0.16)
+        take(.trackpadEdgeSensitivity, &trackpadEdgeSensitivity)
+        trackpadEdgeSensitivity = min(max(trackpadEdgeSensitivity, 0.5), 2.0)
         if let saved = try? c.decode(StoredShortcuts.self, forKey: .shortcuts) {
             shortcuts = saved.values
         }
