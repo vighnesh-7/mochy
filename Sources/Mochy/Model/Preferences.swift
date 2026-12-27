@@ -462,6 +462,7 @@ struct Preferences: Codable, Equatable {
     var downloadActivity = true
     var caffeineActivity = true
     var chargingAlerts = true
+    var bluetoothAudioAlerts = true
     var lowBatteryAlert = true
     var volumeActivity = true
     var brightnessActivity = true
@@ -639,6 +640,7 @@ extension Preferences {
         take(.downloadActivity, &downloadActivity)
         take(.caffeineActivity, &caffeineActivity)
         take(.chargingAlerts, &chargingAlerts)
+        take(.bluetoothAudioAlerts, &bluetoothAudioAlerts)
         take(.lowBatteryAlert, &lowBatteryAlert)
         take(.volumeActivity, &volumeActivity)
         take(.brightnessActivity, &brightnessActivity)

@@ -86,6 +86,7 @@ final class AppModel: ObservableObject {
     var wantsKeyboard = false
 
     let nowPlaying = NowPlayingService()
+    let audio = AudioDeviceMonitor()
     let battery = BatteryMonitor()
     let caffeine = CaffeineService()
     let stats = SystemStatsService()
@@ -171,6 +172,7 @@ final class AppModel: ObservableObject {
 
     func stop() {
         nowPlaying.stop()
+        audio.stop()
         caffeine.stop()
         trackpadEdge.stop()
         HotKeyCenter.shared.unregisterAll()
@@ -495,6 +497,11 @@ final class AppModel: ObservableObject {
         timer.roundsBeforeLongBreak = prefs.roundsBeforeLongBreak
         timer.autoStartNext = prefs.autoStartNextPhase
         trackpadEdge.apply(preferences: prefs)
+        if prefs.bluetoothAudioAlerts || prefs.dockAudio {
+            audio.start()
+        } else {
+            audio.stop()
+        }
         if todo.newestOnTop != prefs.todoNewestOnTop {
             todo.newestOnTop = prefs.todoNewestOnTop
             todo.objectWillChange.send()
@@ -551,6 +558,18 @@ final class AppModel: ObservableObject {
             guard let self else { return }
             if self.prefs.timerSound { self.playTimerChime() }
             self.show(IslandAlert(symbol: "timer", tint: .orange, title: title, subtitle: subtitle, actionTitle: "Open", action: .showTab(.timer), persistsUntilHover: true))
+        }
+
+        audio.onAudioConnectionChange = { [weak self] event in
+            guard let self, self.prefs.bluetoothAudioAlerts else { return }
+            self.playAudioConnectionChime()
+            self.show(IslandAlert(
+                symbol: event.symbol,
+                tint: event.connected ? .green : .orange,
+                title: event.name,
+                subtitle: event.connected ? "Connected" : "Disconnected",
+                duration: 3.5
+            ))
         }
 
         downloads.onFinished = { [weak self] url in
@@ -658,6 +677,10 @@ final class AppModel: ObservableObject {
 
     func playIdeaAddedSound() {
         playSound(named: "ideabin")
+    }
+
+    func playAudioConnectionChime() {
+        playSound(named: "chime")
     }
 
     private func playSound(named name: String) {

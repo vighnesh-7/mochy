@@ -240,7 +240,7 @@ struct AudioConnectBanner: View {
 @MainActor
 final class AccessoryChrome {
     private let model: AppModel
-    private let audio = AudioDeviceMonitor()
+    private var audio: AudioDeviceMonitor { model.audio }
     private var rightPanel: NSPanel?
     private var leftPanel: NSPanel?
     private var popover: NSPanel?
@@ -269,7 +269,6 @@ final class AccessoryChrome {
 
     init(model: AppModel) {
         self.model = model
-        if model.prefs.dockAudio { audio.start() }
         audio.objectWillChange
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.syncDock() }
@@ -283,7 +282,6 @@ final class AccessoryChrome {
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in
                 guard let self else { return }
-                if self.model.prefs.dockAudio { self.audio.start() }
                 self.syncMenuBar()
                 self.syncDock()
             }
@@ -340,7 +338,6 @@ final class AccessoryChrome {
     }
 
     func teardown() {
-        audio.stop()
         bannerWork?.cancel()
         bannerWork = nil
         verifySpaceWork?.cancel()

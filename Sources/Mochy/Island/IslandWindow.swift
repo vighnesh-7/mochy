@@ -175,6 +175,7 @@ final class IslandController {
     private var fullscreenChecked = Date.distantPast
     private var rejoinWork: DispatchWorkItem?
     private var verifySpaceWork: DispatchWorkItem?
+    private var fullscreenRecheckWork: DispatchWorkItem?
     private var lastReattachAt = Date.distantPast
     private var hoverWatch: Timer?
 
@@ -232,6 +233,8 @@ final class IslandController {
         rejoinWork = nil
         verifySpaceWork?.cancel()
         verifySpaceWork = nil
+        fullscreenRecheckWork?.cancel()
+        fullscreenRecheckWork = nil
         monitors.forEach(NSEvent.removeMonitor)
         monitors.removeAll()
         menuObservers.forEach(NotificationCenter.default.removeObserver)
@@ -393,7 +396,7 @@ final class IslandController {
     private func screenIsFullscreen() -> Bool {
         let now = Date()
         let nearTop = NSEvent.mouseLocation.y > (screen?.frame.maxY ?? 0) - 96
-        let limit: TimeInterval = hiddenForFullscreen ? 1.2 : (nearTop ? 0.7 : 6)
+        let limit: TimeInterval = hiddenForFullscreen ? 1.0 : (nearTop ? 0.5 : 2.0)
         if now.timeIntervalSince(fullscreenChecked) < limit { return fullscreenCached }
         fullscreenCached = measureFullscreen()
         fullscreenChecked = now
@@ -401,22 +404,22 @@ final class IslandController {
     }
 
     private func measureFullscreen() -> Bool {
-        guard let screen else { return false }
-        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return false }
+        guard let screen,
+              let primary = NSScreen.screens.first(where: { $0.frame.origin == .zero }) ?? NSScreen.screens.first,
+              let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]
+        else { return false }
+
         let display = screen.frame
-        let primary = NSScreen.screens.first { $0.frame.origin == .zero } ?? NSScreen.screens[0]
-        // Desktop, menu bar, and wallpaper windows reach the top of the display. Only a normal app window counts.
+        // Desktop, menu bar, and wallpaper windows reach the top of the display. Only normal app windows count.
         let systemOwners: Set<String> = [
             "Dock", "Mochy", "Control Center", "Notification Center", "Window Server",
             "WindowManager", "SystemUIServer", "Spotlight", "Wallpaper", "ControlCenter"
         ]
+
+        var hasMenubarWindow = false
+        var unionsByPID: [Int32: NSRect] = [:]
+
         for window in list {
-            let owner = window[kCGWindowOwnerName as String] as? String ?? ""
-            if systemOwners.contains(owner) { continue }
-            let layer = (window[kCGWindowLayer as String] as? NSNumber)?.intValue ?? 0
-            if layer != 0 { continue }
-            let alpha = (window[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 1
-            if alpha < 0.05 { continue }
             guard let bounds = window[kCGWindowBounds as String] as? [String: Any] else { continue }
             func amount(_ key: String) -> CGFloat {
                 (bounds[key] as? NSNumber)?.doubleValue ?? 0
@@ -429,11 +432,51 @@ final class IslandController {
                 width: width,
                 height: height
             )
-            // A real fullscreen window matches the display. A zoomed window still stops under the menu bar.
-            let onThisDisplay = abs(rect.midX - display.midX) < 24 && abs(rect.midY - display.midY) < 24
-            let fullWidth = abs(rect.width - display.width) < 12
-            let fullHeight = abs(rect.height - display.height) < 12
-            if onThisDisplay && fullWidth && fullHeight { return true }
+
+            let owner = window[kCGWindowOwnerName as String] as? String ?? ""
+            let layer = (window[kCGWindowLayer as String] as? NSNumber)?.intValue ?? 0
+            if owner == "Window Server", layer == 24, height > 0 {
+                let menuOverlap = rect.intersection(display.insetBy(dx: -4, dy: -4))
+                if !menuOverlap.isNull && menuOverlap.width >= display.width * 0.4 {
+                    hasMenubarWindow = true
+                }
+                continue
+            }
+
+            if systemOwners.contains(owner) || layer != 0 { continue }
+            let alpha = (window[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 1
+            if alpha < 0.05 || width < 120 || height < 24 { continue }
+
+            let intersection = rect.intersection(display)
+            guard !intersection.isNull else { continue }
+            let area = rect.width * rect.height
+            guard area > 0, (intersection.width * intersection.height) >= area * 0.45 else { continue }
+
+            let pid = (window[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value ?? -1
+            if let existing = unionsByPID[pid] {
+                unionsByPID[pid] = existing.union(intersection)
+            } else {
+                unionsByPID[pid] = intersection
+            }
+        }
+
+        let notchTop = screen.safeAreaInsets.top
+        let usableTop = display.maxY - notchTop
+        for unionRect in unionsByPID.values {
+            let fullWidth = unionRect.width >= display.width - 16
+            let coversBottom = unionRect.minY <= display.minY + 8
+            guard fullWidth, coversBottom else { continue }
+
+            let coversFullHeight = unionRect.height >= display.height - 16
+            if coversFullHeight { return true }
+
+            // Native fullscreen on notched MacBooks spans from screen bottom up to safeAreaInsets.top (menu bar hidden).
+            let coversNotchFullscreen = notchTop > 0
+                && unionRect.maxY >= usableTop - 6
+                && unionRect.height >= display.height - notchTop - 16
+            if coversNotchFullscreen && (!hasMenubarWindow || hiddenForFullscreen) {
+                return true
+            }
         }
         return false
     }
@@ -510,7 +553,10 @@ final class IslandController {
             }
         }
         let active = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.applyFullscreen(refresh: true) }
+            MainActor.assumeIsolated {
+                self?.applyFullscreen(refresh: true)
+                self?.scheduleFullscreenRecheck(after: 0.75)
+            }
         }
         let wake = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.spaceChanged() }
@@ -792,6 +838,18 @@ final class IslandController {
             .sink { [weak self] in self?.updateClickThrough(NSEvent.mouseLocation) }
             .store(in: &bag)
 
+        model.$alert
+            .compactMap { $0 }
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                guard let self else { return }
+                self.applyFullscreen(refresh: true)
+                if !self.hiddenForFullscreen {
+                    self.showOnEverySpace(force: true)
+                }
+            }
+            .store(in: &bag)
+
         model.$tab
             .removeDuplicates()
             .receive(on: RunLoop.main)
@@ -846,6 +904,20 @@ final class IslandController {
         }
         verifySpaceWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: work)
+        scheduleFullscreenRecheck(after: 0.85)
+    }
+
+    private func scheduleFullscreenRecheck(after delay: TimeInterval) {
+        fullscreenRecheckWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.fullscreenRecheckWork = nil
+                self.applyFullscreen(refresh: true)
+            }
+        }
+        fullscreenRecheckWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
     }
 
     private func expansionChanged(_ expanded: Bool) {

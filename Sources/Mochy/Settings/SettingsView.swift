@@ -462,6 +462,7 @@ private struct ActivitiesPane: View {
             }
             Section("Alerts") {
                 Toggle("New Track", isOn: $model.prefs.trackChangePeek)
+                Toggle("AirPods and Bluetooth Audio", isOn: $model.prefs.bluetoothAudioAlerts)
                 Toggle("Charging and Unplugging", isOn: $model.prefs.chargingAlerts)
                 Toggle("Low Battery at 20%, 10% and 5%", isOn: $model.prefs.lowBatteryAlert)
                 Toggle("Upcoming Events", isOn: $model.prefs.eventAlerts)
