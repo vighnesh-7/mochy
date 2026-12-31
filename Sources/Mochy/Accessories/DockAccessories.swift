@@ -132,7 +132,6 @@ struct GlassChip: View {
     let label: String
     var badge: String?
     var tint: Color = .white
-    var glow = false
     var size: CGFloat = 56
     var transparency: Double = 0.35
     var reflection: Double = 0.45
@@ -181,9 +180,6 @@ struct GlassChip: View {
                         .background(Capsule().fill(Color.red))
                         .foregroundStyle(.white)
                         .padding(3)
-                } else if glow {
-                    ConnectGlow()
-                        .padding(6)
                 }
             }
             .frame(width: size, height: size)
@@ -196,58 +192,14 @@ struct GlassChip: View {
     }
 }
 
-private struct ConnectGlow: View {
-    @State private var lit = false
-
-    var body: some View {
-        Circle()
-            .fill(Color.green)
-            .frame(width: 11, height: 11)
-            .overlay(Circle().stroke(.white.opacity(0.85), lineWidth: 1))
-            .shadow(color: .green.opacity(lit ? 0.95 : 0.35), radius: lit ? 8 : 2)
-            .scaleEffect(lit ? 1.15 : 0.8)
-            .onAppear { withAnimation(.easeInOut(duration: 0.55).repeatForever(autoreverses: true)) { lit = true } }
-            .accessibilityLabel("Device connected")
-    }
-}
-
-struct AudioConnectBanner: View {
-    let name: String
-    let airPods: Bool
-
-    var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: airPods ? "airpodspro" : "headphones")
-                .font(.system(size: 18, weight: .semibold))
-            VStack(alignment: .leading, spacing: 1) {
-                Text("Connected").font(.system(size: 10, weight: .medium)).foregroundStyle(.secondary)
-                Text(name).font(.system(size: 13, weight: .semibold)).lineLimit(1)
-            }
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-        .frame(width: 220, alignment: .leading)
-        .background {
-            VisualEffect(material: .hudWindow)
-            RoundedRectangle(cornerRadius: 16, style: .continuous).fill(.white.opacity(0.08))
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(.white.opacity(0.2), lineWidth: 0.8))
-    }
-}
-
 /// Floating glass chips beside the Dock, plus compact popovers for To-Do and Clipboard.
 @MainActor
 final class AccessoryChrome {
     private let model: AppModel
-    private var audio: AudioDeviceMonitor { model.audio }
     private var rightPanel: NSPanel?
-    private var leftPanel: NSPanel?
     private var popover: NSPanel?
-    private var banner: NSPanel?
     private var outsideMonitor: Any?
     private var bag = Set<AnyCancellable>()
-    private var bannerWork: DispatchWorkItem?
     private var todoItem: NSStatusItem?
     private var clipboardItem: NSStatusItem?
     private var menuTargets: [StatusClick] = []
@@ -259,9 +211,7 @@ final class AccessoryChrome {
 
     private enum DockSlot: Hashable {
         case right
-        case left
         case popover
-        case banner
     }
 
     private static let spaceBehavior: NSWindow.CollectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
@@ -269,15 +219,6 @@ final class AccessoryChrome {
 
     init(model: AppModel) {
         self.model = model
-        audio.objectWillChange
-            .receive(on: RunLoop.main)
-            .sink { [weak self] _ in self?.syncDock() }
-            .store(in: &bag)
-        audio.$announce
-            .compactMap { $0 }
-            .receive(on: RunLoop.main)
-            .sink { [weak self] name in self?.showAudioBanner(name) }
-            .store(in: &bag)
         model.$prefs
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in
@@ -338,14 +279,12 @@ final class AccessoryChrome {
     }
 
     func teardown() {
-        bannerWork?.cancel()
-        bannerWork = nil
         verifySpaceWork?.cancel()
         verifySpaceWork = nil
         rejoinWorks.values.forEach { $0.cancel() }
         rejoinWorks.removeAll()
         dismissPopover(reactivatePrevious: false)
-        [rightPanel, leftPanel, banner].forEach { $0?.orderOut(nil) }
+        rightPanel?.orderOut(nil)
         if let todoItem { NSStatusBar.system.removeStatusItem(todoItem) }
         if let clipboardItem { NSStatusBar.system.removeStatusItem(clipboardItem) }
         if let outsideMonitor { NSEvent.removeMonitor(outsideMonitor) }
@@ -403,11 +342,8 @@ final class AccessoryChrome {
     private func syncDock() {
         guard model.prefs.dockShortcutsEnabled else {
             cancelRejoin(.right)
-            cancelRejoin(.left)
             rightPanel?.orderOut(nil)
             rightPanel = nil
-            leftPanel?.orderOut(nil)
-            leftPanel = nil
             if popover?.isVisible == true { dismissPopover() }
             return
         }
@@ -419,24 +355,19 @@ final class AccessoryChrome {
         let chipSize: CGFloat = 56 * scale
         let gap: CGFloat = 14
         let vis = screen.visibleFrame
-        let shiftLeft = CGFloat(model.prefs.dockOffsetLeft)
         let shiftRight = CGFloat(model.prefs.dockOffsetRight)
         let lower = CGFloat(model.prefs.dockOffsetY)
         let alignedY: CGFloat
-        let alignedLeftX: CGFloat
         let alignedRightX: (CGFloat) -> CGFloat
         if let dock, dock.width >= dock.height {
             alignedY = dock.midY - panelH / 2
-            alignedLeftX = dock.minX - gap - chipW
             alignedRightX = { _ in dock.maxX + gap }
         } else if let dock {
             alignedY = dock.minY
-            alignedLeftX = dock.midX - chipW / 2
             alignedRightX = { width in dock.midX - width / 2 }
         } else {
             let dockHeight = max(vis.minY - screen.frame.minY, 56)
             alignedY = screen.frame.minY + (dockHeight - panelH) / 2
-            alignedLeftX = vis.minX + 14
             alignedRightX = { width in vis.maxX - width - 14 }
         }
         let y = max(screen.frame.minY + 2, alignedY - lower)
@@ -477,43 +408,6 @@ final class AccessoryChrome {
             panel.setFrame(NSRect(x: x, y: y, width: width, height: panelH), display: true)
             presentOnEverySpace(panel, slot: .right)
         }
-
-        if model.prefs.dockAudio, let name = audio.connectedName {
-            let panel = reuse(&leftPanel, size: CGSize(width: chipW, height: panelH))
-            host(GlassChip(
-                symbol: audio.symbol,
-                label: name,
-                glow: audio.showGlow,
-                size: chipSize,
-                transparency: model.prefs.dockIconTransparency,
-                reflection: model.prefs.dockIconReflection,
-                action: { [weak self] in self?.showAudioBanner(name) }
-            ).environment(\.colorScheme, .dark), in: panel, card: false)
-            let x = clampX(clampX(alignedLeftX, width: chipW) + shiftLeft, width: chipW)
-            panel.setFrame(NSRect(x: x, y: y, width: chipW, height: panelH), display: true)
-            presentOnEverySpace(panel, slot: .left)
-        } else {
-            cancelRejoin(.left)
-            leftPanel?.orderOut(nil)
-            leftPanel = nil
-        }
-    }
-
-    private func showAudioBanner(_ name: String) {
-        guard model.prefs.dockAudio, let screen = targetScreen(forDock: DockGeometry.frame()) else { return }
-        let vis = screen.visibleFrame
-        let panel = reuse(&banner, size: CGSize(width: 236, height: 56))
-        host(AudioConnectBanner(name: name, airPods: audio.isAirPods).environment(\.colorScheme, .dark), in: panel)
-        let y = (leftPanel?.frame.maxY ?? vis.minY) + 10
-        panel.setFrameOrigin(NSPoint(x: vis.minX + 14, y: y))
-        presentOnEverySpace(panel, slot: .banner, force: true)
-        bannerWork?.cancel()
-        let work = DispatchWorkItem { [weak self] in
-            self?.banner?.orderOut(nil)
-            self?.audio.announce = nil
-        }
-        bannerWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 4, execute: work)
     }
 
     // MARK: Popover
@@ -571,7 +465,6 @@ final class AccessoryChrome {
     private func clickIsOnDockChrome(_ point: NSPoint) -> Bool {
         if let popover, popover.frame.contains(point) { return true }
         if let rightPanel, rightPanel.frame.contains(point) { return true }
-        if let leftPanel, leftPanel.frame.contains(point) { return true }
         return false
     }
 
@@ -600,13 +493,11 @@ final class AccessoryChrome {
 
     /// The chip stays the key window after the card closes, so the blue focus ring remains and Space opens it again.
     private func releaseShortcutFocus() {
-        for (slot, panel) in [(DockSlot.right, rightPanel), (DockSlot.left, leftPanel)] {
-            guard let panel else { continue }
-            (panel as? AccessoryPanel)?.acceptsKey = false
-            panel.makeFirstResponder(nil)
-            if panel.isKeyWindow { panel.resignKey() }
-            presentOnEverySpace(panel, slot: slot)
-        }
+        guard let panel = rightPanel else { return }
+        (panel as? AccessoryPanel)?.acceptsKey = false
+        panel.makeFirstResponder(nil)
+        if panel.isKeyWindow { panel.resignKey() }
+        presentOnEverySpace(panel, slot: .right)
     }
 
     private func installOutside() {
@@ -644,27 +535,21 @@ final class AccessoryChrome {
     private func slotPanel(_ slot: DockSlot) -> NSPanel? {
         switch slot {
         case .right: rightPanel
-        case .left: leftPanel
         case .popover: popover
-        case .banner: banner
         }
     }
 
     private func setSlotPanel(_ slot: DockSlot, to panel: NSPanel?) {
         switch slot {
         case .right: rightPanel = panel
-        case .left: leftPanel = panel
         case .popover: popover = panel
-        case .banner: banner = panel
         }
     }
 
     private func shouldKeepVisible(_ slot: DockSlot) -> Bool {
         switch slot {
         case .right: model.prefs.dockShortcutsEnabled && (model.prefs.dockTodo || model.prefs.dockClipboard)
-        case .left: model.prefs.dockShortcutsEnabled && model.prefs.dockAudio && audio.connectedName != nil
         case .popover: popoverKind != nil
-        case .banner: model.prefs.dockAudio
         }
     }
 
@@ -676,9 +561,7 @@ final class AccessoryChrome {
     private func reconcileDockSpaces(bypassCooldown: Bool) {
         let entries: [(DockSlot, NSPanel?)] = [
             (.right, rightPanel),
-            (.left, leftPanel),
             (.popover, popover),
-            (.banner, banner),
         ]
         for (slot, panel) in entries {
             guard let panel, panel.isVisible, shouldKeepVisible(slot) else { continue }

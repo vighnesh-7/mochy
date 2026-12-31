@@ -341,7 +341,9 @@ final class IslandController {
         guard !all.isEmpty else { return nil }
         let screens = all.filter { model.prefs.islandScreen.matches($0) }
         let pool = screens.isEmpty ? all : screens
-        if model.prefs.followPointerDisplay || model.prefs.islandScreen == .all,
+        let followPointer = (model.prefs.followPointerDisplay || model.prefs.islandScreen == .all)
+            && !(model.prefs.gazeCursorFollow && !model.prefs.gazeIslandFollowsCursor)
+        if followPointer,
            let pointer = pool.first(where: { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) })
         {
             return pointer
@@ -701,7 +703,9 @@ final class IslandController {
             return
         }
         if !panel.isOnActiveSpace { showOnEverySpace(force: true) }
-        if (model.prefs.followPointerDisplay || model.prefs.islandScreen == .all), !model.isExpanded, let screen, !NSMouseInRect(point, screen.frame, false) {
+        let followPointer = (model.prefs.followPointerDisplay || model.prefs.islandScreen == .all)
+            && !(model.prefs.gazeCursorFollow && !model.prefs.gazeIslandFollowsCursor)
+        if followPointer, !model.isExpanded, let screen, !NSMouseInRect(point, screen.frame, false) {
             place(refreshFullscreen: true)
         }
         updateClickThrough(point)

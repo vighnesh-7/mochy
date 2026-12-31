@@ -65,7 +65,9 @@ final class AppModel: ObservableObject {
 
     @Published private(set) var isExpanded = false
     var openDockClipboard: (() -> Void)?
-    @Published var tab: TabID = .home
+    @Published var tab: TabID = .home {
+        didSet { gaze.setMirrorActive(isExpanded && tab == .mirror) }
+    }
     @Published var pinned = false
     @Published var paletteOpen = false
     @Published private(set) var alert: IslandAlert?
@@ -99,6 +101,7 @@ final class AppModel: ObservableObject {
     let timer = FocusTimer()
     let volume = VolumeMonitor()
     let brightness = BrightnessMonitor()
+    let gaze = GazeFocusService()
     lazy var trackpadEdge = TrackpadEdgeService(volume: volume, brightness: brightness)
     /// The app that was in front before the island took the keyboard, so a numbered snippet can be pasted back into it.
     var previousFrontApp: NSRunningApplication?
@@ -143,6 +146,10 @@ final class AppModel: ObservableObject {
         downloads.start()
         volume.start()
         brightness.start()
+        gaze.start { [weak self] saved in
+            self?.prefs.gazeCalibration = saved
+        }
+        gaze.apply(preferences: prefs)
         notes.load()
         clipboard.onInserted = { [weak self] in self?.playClipboardSound() }
         todo.onAdded = { [weak self] in
@@ -175,6 +182,7 @@ final class AppModel: ObservableObject {
         audio.stop()
         caffeine.stop()
         trackpadEdge.stop()
+        gaze.stop()
         HotKeyCenter.shared.unregisterAll()
     }
 
@@ -249,12 +257,14 @@ final class AppModel: ObservableObject {
         wantsKeyboard = keyboard
         dismissAlert()
         isExpanded = true
+        gaze.setMirrorActive(tab == .mirror)
         if keyboard { focusRequest = UUID() }
     }
 
     func collapse() {
         guard isExpanded else { return }
         isExpanded = false
+        gaze.setMirrorActive(false)
         paletteOpen = false
         fileDragActive = false
         wantsKeyboard = false
@@ -399,6 +409,32 @@ final class AppModel: ObservableObject {
         }
     }
 
+    var isGazeTrackingActive: Bool {
+        prefs.gazeCursorFollow || prefs.gazeKeyboardFocusFollow
+    }
+
+    /// Turns off both gaze modes from the island/shortcut while remembering the exact mode(s) to restore next time.
+    func toggleGazeTracking() {
+        if isGazeTrackingActive {
+            var updated = prefs
+            updated.gazeLastCursorFollow = prefs.gazeCursorFollow
+            updated.gazeLastKeyboardFocusFollow = prefs.gazeKeyboardFocusFollow
+            updated.gazeCursorFollow = false
+            updated.gazeKeyboardFocusFollow = false
+            prefs = updated
+        } else {
+            var updated = prefs
+            if prefs.gazeLastCursorFollow || prefs.gazeLastKeyboardFocusFollow {
+                updated.gazeCursorFollow = prefs.gazeLastCursorFollow
+                updated.gazeKeyboardFocusFollow = prefs.gazeLastKeyboardFocusFollow
+            } else {
+                updated.gazeCursorFollow = true
+                updated.gazeLastCursorFollow = true
+            }
+            prefs = updated
+        }
+    }
+
     var paletteCommands: [PaletteCommand] {
         var list: [PaletteCommand] = TabID.allCases.filter { $0 != .stats }.map { item in
             PaletteCommand(id: "tab.\(item.rawValue)", title: item.title, symbol: item.symbol, detail: "Tab") { [weak self] in
@@ -410,6 +446,7 @@ final class AppModel: ObservableObject {
             PaletteCommand(id: "pomodoro", title: timer.isRunning ? "Pause Timer" : "Start Pomodoro", symbol: "timer", detail: display(.pomodoro)) { [weak self] in self?.togglePomodoro() },
             PaletteCommand(id: "caffeine", title: caffeine.isActive ? "Turn Off Caffeine" : "Turn On Caffeine", symbol: "cup.and.saucer.fill", detail: display(.caffeine)) { [weak self] in self?.toggleCaffeine() },
             PaletteCommand(id: "pin", title: pinned ? "Unpin the Island" : "Pin the Island", symbol: "pin.fill", detail: display(.pin)) { [weak self] in self?.pinned.toggle() },
+            PaletteCommand(id: "gaze", title: isGazeTrackingActive ? "Turn Off Gaze Tracking" : "Turn On Gaze Tracking", symbol: "eye") { [weak self] in self?.toggleGazeTracking() },
             PaletteCommand(id: "play", title: nowPlaying.isPlaying ? "Pause Media" : "Play Media", symbol: "playpause.fill", detail: display(.playPause)) { [weak self] in self?.nowPlaying.playPause() },
             PaletteCommand(id: "next", title: "Next Track", symbol: "forward.fill") { [weak self] in self?.nowPlaying.next() },
             PaletteCommand(id: "screenshot", title: "Take Screenshot", symbol: "camera.viewfinder") { [weak self] in self?.collapse(); SystemActions.screenshot() },
@@ -473,6 +510,14 @@ final class AppModel: ObservableObject {
 
     private func applyPreferences(previous: Preferences) {
         applyServiceSettings()
+        if (prefs.gazeCursorFollow || prefs.gazeKeyboardFocusFollow) && (prefs.gazeLastCursorFollow != prefs.gazeCursorFollow || prefs.gazeLastKeyboardFocusFollow != prefs.gazeKeyboardFocusFollow) {
+            // Keep remembered modes in sync when toggled directly in Settings.
+            var updated = prefs
+            updated.gazeLastCursorFollow = prefs.gazeCursorFollow
+            updated.gazeLastKeyboardFocusFollow = prefs.gazeKeyboardFocusFollow
+            prefs = updated
+            return
+        }
         if prefs.shortcuts != previous.shortcuts { registerShortcuts() }
         if prefs.launchAtLogin != previous.launchAtLogin, let message = LoginItem.set(prefs.launchAtLogin) {
             show(IslandAlert(symbol: "exclamationmark.triangle.fill", tint: .orange, title: "Couldn’t Change Open at Login", subtitle: message, duration: 5))
@@ -497,7 +542,8 @@ final class AppModel: ObservableObject {
         timer.roundsBeforeLongBreak = prefs.roundsBeforeLongBreak
         timer.autoStartNext = prefs.autoStartNextPhase
         trackpadEdge.apply(preferences: prefs)
-        if prefs.bluetoothAudioAlerts || prefs.dockAudio {
+        gaze.apply(preferences: prefs)
+        if prefs.bluetoothAudioAlerts {
             audio.start()
         } else {
             audio.stop()

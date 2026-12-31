@@ -4,7 +4,7 @@ import SwiftUI
 
 enum SettingsPane: String, CaseIterable, Identifiable {
     case general, island, appearance, behavior, activities, shortcuts
-    case home, tabs, dock, trackpad
+    case home, tabs, dock, trackpad, gazeTracking
     case nowPlaying, calendar, shelf, clipboard, todo, ideaBin, pomodoro, caffeine
     case developer, about
 
@@ -22,6 +22,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .tabs: "Island Order"
         case .dock: "Dock Shortcuts"
         case .trackpad: "Trackpad"
+        case .gazeTracking: "Gaze Tracking"
         case .nowPlaying: "Now Playing"
         case .calendar: "Calendar"
         case .shelf: "Shelf"
@@ -43,10 +44,11 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .behavior: "slider.horizontal.3"
         case .activities: "bell.badge.fill"
         case .shortcuts: "command"
-        case .home: "square.grid.2x2.fill"
+        case .home: "house.fill"
         case .tabs: "rectangle.3.group.fill"
         case .dock: "dock.rectangle"
         case .trackpad: "hand.draw.fill"
+        case .gazeTracking: "eye.fill"
         case .nowPlaying: "play.fill"
         case .calendar: "calendar"
         case .shelf: "tray.full.fill"
@@ -70,14 +72,15 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .shortcuts: .indigo
         case .home: .blue
         case .tabs: .cyan
-        case .dock: .mint
+        case .dock: Color(red: 0x12 / 255.0, green: 0x72 / 255.0, blue: 0x39 / 255.0)
         case .trackpad: Color(red: 0xD8 / 255.0, green: 0x1E / 255.0, blue: 0xC3 / 255.0)
+        case .gazeTracking: Color(red: 0x1B / 255.0, green: 0x91 / 255.0, blue: 0x1F / 255.0)
         case .nowPlaying: .pink
         case .calendar: .red
-        case .shelf: .teal
+        case .shelf: Color(red: 0x1E / 255.0, green: 0x4B / 255.0, blue: 0x97 / 255.0)
         case .clipboard: .purple
         case .todo: .orange
-        case .ideaBin: Color(red: 159 / 255, green: 28 / 255, blue: 173 / 255)
+        case .ideaBin: Color(red: 0xCE / 255.0, green: 0xAA / 255.0, blue: 0x09 / 255.0)
         case .pomodoro: .orange
         case .caffeine: .brown
         case .developer: .green
@@ -86,7 +89,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
 
     static let groups: [[SettingsPane]] = [
         [.general, .island, .appearance, .behavior, .activities, .shortcuts],
-        [.home, .tabs, .dock, .trackpad],
+        [.home, .tabs, .dock, .trackpad, .gazeTracking],
         [.nowPlaying, .calendar, .shelf, .clipboard, .todo, .ideaBin, .pomodoro, .caffeine],
         [.developer, .about],
     ]
@@ -114,6 +117,8 @@ struct SettingsView: View {
                                         CognitionMark(size: 12)
                                     } else if item == .trackpad {
                                         TrackpadEdgeMark(size: 13)
+                                    } else if item == .gazeTracking {
+                                        GazeTrackingMark(size: 13)
                                     } else {
                                         Image(systemName: item.symbol)
                                             .font(.system(size: 10.5, weight: .semibold))
@@ -155,6 +160,7 @@ private struct PaneContent: View {
             case .tabs: TabsPane()
             case .dock: DockPane()
             case .trackpad: TrackpadPane(volume: model.volume, brightness: model.brightness)
+            case .gazeTracking: GazeTrackingPane(gaze: model.gaze)
             case .nowPlaying: NowPlayingPane(media: model.nowPlaying)
             case .calendar: CalendarPane(calendar: model.calendar)
             case .shelf: ShelfPane(shelf: model.shelf)
@@ -379,7 +385,6 @@ private struct DockPane: View {
                 Toggle("Show Dock Shortcuts", isOn: $model.prefs.dockShortcutsEnabled)
                 Toggle("To-Do beside the Dock", isOn: $model.prefs.dockTodo)
                 Toggle("Clipboard beside the Dock", isOn: $model.prefs.dockClipboard)
-                Toggle("Audio Devices beside the Dock", isOn: $model.prefs.dockAudio)
             } header: {
                 Text("Dock Shortcuts")
             } footer: {
@@ -398,31 +403,23 @@ private struct DockPane: View {
                 Text("Transparency lets the desktop show through the shortcut icons. Reflection adds a light sheen across that glass. Both are kept when the shortcuts are hidden.")
             }
             Section {
-                PrefSlider(title: "Offset", value: $model.prefs.dockOffsetLeft, range: -350 ... 350, step: 1, unit: "pt")
-            } header: {
-                Text("Left Horizontal")
-            } footer: {
-                Text("Moves the Bluetooth chip on its own. Positive is to the right, negative is to the left.")
-            }
-            Section {
                 PrefSlider(title: "Offset", value: $model.prefs.dockOffsetRight, range: -350 ... 350, step: 1, unit: "pt")
             } header: {
-                Text("Right Horizontal")
+                Text("Horizontal")
             } footer: {
-                Text("Moves the To-Do and Clipboard chips on their own. Positive is to the right, negative is to the left.")
+                Text("Moves the To-Do and Clipboard chips. Positive is to the right, negative is to the left.")
             }
             Section {
                 PrefSlider(title: "Offset", value: $model.prefs.dockOffsetY, range: 0 ... 480, step: 1, unit: "pt")
                 Button("Reset Position") {
-                    model.prefs.dockOffsetLeft = 0
                     model.prefs.dockOffsetRight = 0
                     model.prefs.dockOffsetY = 0
                 }
-                .disabled(model.prefs.dockOffsetLeft == 0 && model.prefs.dockOffsetRight == 0 && model.prefs.dockOffsetY == 0)
+                .disabled(model.prefs.dockOffsetRight == 0 && model.prefs.dockOffsetY == 0)
             } header: {
                 Text("Lower")
             } footer: {
-                Text("At 0 the chips sit on the Dock’s baseline. Lower drops both groups down from the Dock, up to 480 points.")
+                Text("At 0 the chips sit on the Dock’s baseline. Lower drops the chips down from the Dock, up to 480 points.")
             }
             Section {
                 PrefSlider(title: "Icon Size", value: $model.prefs.dockIconScale, range: 0.5 ... 1, step: 0.05, minLabel: "S", maxLabel: "L") { value in
@@ -431,7 +428,7 @@ private struct DockPane: View {
             } header: {
                 Text("Icon Size")
             } footer: {
-                Text("Shrinks the To-Do, Clipboard and AirPods chips beside the Dock.")
+                Text("Shrinks the To-Do and Clipboard chips beside the Dock.")
             }
             Section {
                 Toggle("Clipboard Button", isOn: $model.prefs.menuBarClipboard)
@@ -462,7 +459,7 @@ private struct ActivitiesPane: View {
             }
             Section("Alerts") {
                 Toggle("New Track", isOn: $model.prefs.trackChangePeek)
-                Toggle("AirPods and Bluetooth Audio", isOn: $model.prefs.bluetoothAudioAlerts)
+                Toggle("Bluetooth Device Connection Notifications", isOn: $model.prefs.bluetoothAudioAlerts)
                 Toggle("Charging and Unplugging", isOn: $model.prefs.chargingAlerts)
                 Toggle("Low Battery at 20%, 10% and 5%", isOn: $model.prefs.lowBatteryAlert)
                 Toggle("Upcoming Events", isOn: $model.prefs.eventAlerts)
@@ -1126,12 +1123,156 @@ struct AboutPane: View {
             }
             Section("Good to Know") {
                 Text("Mochy doesn’t replace the system volume and brightness indicators.")
-                Text("CPU and GPU temperatures aren’t shown; they need private sensor access.")
                 Text("Now Playing uses the system media session through a small bundled helper. A future macOS update could change that session.")
             }
             Section {
                 Button("Quit Mochy") { NSApp.terminate(nil) }
             }
+        }
+    }
+}
+
+private struct GazeTrackingMark: View {
+    private static let image: NSImage? = {
+        guard let url = Bundle.main.url(forResource: "GazeTracking", withExtension: "png"),
+              let img = NSImage(contentsOf: url)
+        else { return nil }
+        img.isTemplate = true
+        return img
+    }()
+
+    let size: CGFloat
+
+    var body: some View {
+        if let image = Self.image {
+            Image(nsImage: image)
+                .renderingMode(.template)
+                .resizable()
+                .interpolation(.high)
+                .aspectRatio(contentMode: .fit)
+                .frame(width: size, height: size)
+        } else {
+            Image(systemName: "eye.fill")
+                .font(.system(size: size * 0.8, weight: .semibold))
+        }
+    }
+}
+
+private struct GazeTrackingPane: View {
+    @EnvironmentObject var model: AppModel
+    @ObservedObject var gaze: GazeFocusService
+    private let accent = Color(red: 0x1B / 255.0, green: 0x91 / 255.0, blue: 0x1F / 255.0)
+
+    var body: some View {
+        Form {
+            Section {
+                HStack(spacing: 12) {
+                    GazeTrackingMark(size: 20)
+                        .foregroundStyle(.white)
+                        .frame(width: 34, height: 34)
+                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(accent.gradient))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Gaze Tracking")
+                            .font(.headline)
+                        Text(gaze.statusText)
+                            .font(.caption)
+                            .foregroundStyle(model.isGazeTrackingActive ? accent : .secondary)
+                    }
+                }
+                .padding(.vertical, 2)
+
+                Toggle("Cursor Follow Eye", isOn: $model.prefs.gazeCursorFollow)
+                Toggle("Keyboard Focus Follow Eye", isOn: $model.prefs.gazeKeyboardFocusFollow)
+                Toggle("Return to Last Cursor Position", isOn: $model.prefs.gazeRememberCursorPosition)
+                    .disabled(!model.prefs.gazeCursorFollow)
+                Toggle("Notch Island Follows Cursor Between Displays", isOn: $model.prefs.gazeIslandFollowsCursor)
+            } footer: {
+                Text("Cursor Follow and Keyboard Focus Follow are independent. Both start off to preserve battery. Use the eye button next to Now Playing in the island to turn both off and later restore your exact mode.")
+            }
+
+            Section {
+                HStack {
+                    Button(gaze.isCalibrating ? "Calibrating…" : "Calibrate Displays…") {
+                        gaze.startCalibration()
+                    }
+                    .disabled(gaze.isCalibrating)
+                    Spacer()
+                    Button("Clear Calibration", role: .destructive) {
+                        gaze.clearCalibration()
+                    }
+                    .disabled(model.prefs.gazeCalibration.isEmpty)
+                }
+                Picker("Camera Source", selection: $model.prefs.gazeCameraID) {
+                    Text("Default Camera").tag("")
+                    ForEach(gaze.availableCameras, id: \.id) { cam in
+                        Text(cam.name).tag(cam.id)
+                    }
+                }
+                PrefSlider(title: "Head vs. Eye Balance", value: $model.prefs.gazeEyeBalance, range: 0 ... 1, step: 0.05, minLabel: "Head", maxLabel: "Eye") {
+                    String(format: "%.0f%%", $0 * 100)
+                }
+            } header: {
+                Text("Calibration & Camera")
+            } footer: {
+                Text("Calibration saves display roles alongside UUIDs so wireless displays like SideScreen keep working across reconnects. Frames stay in RAM and are never saved.")
+            }
+
+            Section("Responsiveness & Anti-Jitter") {
+                PrefSlider(title: "Dwell Delay", value: $model.prefs.gazeDwellMs, range: 100 ... 600, step: 25, unit: "ms")
+                PrefSlider(title: "Edge Stability", value: $model.prefs.gazeHysteresis, range: 0.05 ... 0.35, step: 0.01) {
+                    String(format: "%.0f%%", $0 * 100)
+                }
+                PrefSlider(title: "Mouse Idle Guard", value: $model.prefs.gazeMouseGuardSeconds, range: 0 ... 3.0, step: 0.1) {
+                    String(format: "%.1f s", $0)
+                }
+                PrefSlider(title: "Typing Pause Guard", value: $model.prefs.gazeTypingGuardSeconds, range: 0 ... 5.0, step: 0.25) {
+                    String(format: "%.2f s", $0)
+                }
+            }
+
+            Section {
+                Picker("Tracking Frame Rate", selection: $model.prefs.gazeFps) {
+                    ForEach(GazeFPS.allCases) { fps in
+                        Text(fps.title).tag(fps)
+                    }
+                }
+                Toggle("Pause in Low Power Mode", isOn: $model.prefs.gazePauseInLowPowerMode)
+            } header: {
+                Text("Battery & Auto-Pause")
+            } footer: {
+                Text("The camera stops automatically when both toggles are off, when only one display is connected, on sleep or screen lock, or while Mochy’s Mirror tab is open.")
+            }
+
+            Section("Permissions") {
+                LabeledContent {
+                    switch gaze.cameraAuth {
+                    case .authorized:
+                        Label("Allowed", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                    case .notDetermined:
+                        Button("Allow…") { gaze.requestCameraAccess() }
+                    default:
+                        Button("Open Privacy Settings…") { gaze.openCameraPrivacySettings() }
+                    }
+                } label: {
+                    Text("Camera")
+                    Text("Required for Gaze Tracking")
+                }
+
+                LabeledContent {
+                    if gaze.accessibilityTrusted {
+                        Label("Allowed", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                    } else {
+                        Button("Open Privacy Settings…") { gaze.openAccessibilityPrivacySettings() }
+                    }
+                } label: {
+                    Text("Accessibility")
+                    Text("Required for Keyboard Focus Follow")
+                }
+            }
+        }
+        .onAppear {
+            gaze.refreshPermissions()
+            gaze.refreshCameras()
         }
     }
 }

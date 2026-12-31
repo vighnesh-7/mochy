@@ -23,14 +23,14 @@ swiftc -parse-as-library -O -swift-version 5 \
   -framework IOKit -framework CoreLocation -framework Network -framework UniformTypeIdentifiers \
   -framework Combine -framework CoreAudio -framework AudioToolbox -framework QuickLookThumbnailing \
   -framework ServiceManagement -framework Carbon -framework CoreImage -framework ApplicationServices -framework PDFKit \
-  -framework IOBluetooth -framework Quartz
+  -framework IOBluetooth -framework Quartz -framework Vision
 
 APP="$ROOT/dist/Mochy.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$OUT" "$APP/Contents/MacOS/Mochy"
 cp "$ROOT/Resources/Info.plist" "$APP/Contents/Info.plist"
-cp "$BRIDGE" "$ROOT/Resources/mediaremote.pl" "$ROOT/Resources/Mochy.icns" "$ROOT/Resources/GitHubMark.png" "$ROOT/Resources/CustomCommand.png" "$ROOT/Resources/TrackpadEdge.png" "$APP/Contents/Resources/"
+cp "$BRIDGE" "$ROOT/Resources/mediaremote.pl" "$ROOT/Resources/Mochy.icns" "$ROOT/Resources/GitHubMark.png" "$ROOT/Resources/CustomCommand.png" "$ROOT/Resources/TrackpadEdge.png" "$ROOT/Resources/GazeTracking.png" "$APP/Contents/Resources/"
 mkdir -p "$APP/Contents/Resources/Sounds"
 cp "$ROOT/Resources/Sounds/"*.wav "$APP/Contents/Resources/Sounds/"
 echo APPLMOCH > "$APP/Contents/PkgInfo"

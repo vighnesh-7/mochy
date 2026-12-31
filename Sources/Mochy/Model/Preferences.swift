@@ -150,6 +150,22 @@ enum ShortcutID: String, CaseIterable, Identifiable, Codable {
     }
 }
 
+enum GazeFPS: Int, CaseIterable, Identifiable, Codable {
+    case low = 6
+    case medium = 10
+    case high = 15
+
+    var id: Int { rawValue }
+
+    var title: String {
+        switch self {
+        case .low: "6 fps (Lowest Power)"
+        case .medium: "10 fps (Balanced)"
+        case .high: "15 fps (Snappiest)"
+        }
+    }
+}
+
 /// A global shortcut in Carbon terms, which is what `RegisterEventHotKey` takes.
 struct KeyCombo: Codable, Equatable, Hashable {
     var keyCode: UInt32
@@ -486,17 +502,14 @@ struct Preferences: Codable, Equatable {
     var showRemindersInTodo = false
     var dockTodo = false
     var dockClipboard = false
-    var dockAudio = true
     /// Hides every dock chip without clearing which chips, positions, or glass settings were chosen.
     var dockShortcutsEnabled = true
     /// How much of the desktop shows through a dock chip. 0 is solid glass, 1 is clear.
     var dockIconTransparency: Double = 0.35
     /// Strength of the light sheen across the chip.
     var dockIconReflection: Double = 0.45
-    /// Kept so an older single horizontal offset can be split into the left and right sliders.
+    /// Kept so an older single horizontal offset carries over to right-side chips.
     var dockOffsetX: Double = 0
-    /// Positive moves the Bluetooth chip to the right.
-    var dockOffsetLeft: Double = 0
     /// Positive moves the To-Do and Clipboard chips to the right.
     var dockOffsetRight: Double = 0
     /// Points to drop the chips below the Dock baseline.
@@ -557,6 +570,23 @@ struct Preferences: Codable, Equatable {
     var trackpadEdgeHaptics = true
     var trackpadEdgeWidth: Double = 0.09
     var trackpadEdgeSensitivity: Double = 1.0
+
+    // Gaze Tracking
+    var gazeCursorFollow = false
+    var gazeKeyboardFocusFollow = false
+    var gazeLastCursorFollow = true
+    var gazeLastKeyboardFocusFollow = false
+    var gazeRememberCursorPosition = true
+    var gazeIslandFollowsCursor = false
+    var gazeCameraID = ""
+    var gazeEyeBalance: Double = 0.5
+    var gazeDwellMs: Double = 300
+    var gazeHysteresis: Double = 0.15
+    var gazeMouseGuardSeconds: Double = 1.2
+    var gazeTypingGuardSeconds: Double = 2.0
+    var gazeFps: GazeFPS = .low
+    var gazePauseInLowPowerMode = true
+    var gazeCalibration: [String: Double] = [:]
 
     // API
     var apiEnabled = false
@@ -661,21 +691,17 @@ extension Preferences {
         take(.showRemindersInTodo, &showRemindersInTodo)
         take(.dockTodo, &dockTodo)
         take(.dockClipboard, &dockClipboard)
-        take(.dockAudio, &dockAudio)
         take(.dockShortcutsEnabled, &dockShortcutsEnabled)
         take(.dockIconTransparency, &dockIconTransparency)
         take(.dockIconReflection, &dockIconReflection)
         dockIconTransparency = min(max(dockIconTransparency, 0), 1)
         dockIconReflection = min(max(dockIconReflection, 0), 1)
         take(.dockOffsetX, &dockOffsetX)
-        if c.contains(.dockOffsetLeft) {
-            take(.dockOffsetLeft, &dockOffsetLeft)
+        if c.contains(.dockOffsetRight) {
             take(.dockOffsetRight, &dockOffsetRight)
         } else {
-            dockOffsetLeft = -dockOffsetX
             dockOffsetRight = dockOffsetX
         }
-        dockOffsetLeft = min(max(dockOffsetLeft, -350), 350)
         dockOffsetRight = min(max(dockOffsetRight, -350), 350)
         take(.dockOffsetY, &dockOffsetY)
         if dockOffsetY < 0 { dockOffsetY = 0 }
@@ -717,6 +743,26 @@ extension Preferences {
         trackpadEdgeWidth = min(max(trackpadEdgeWidth, 0.02), 0.16)
         take(.trackpadEdgeSensitivity, &trackpadEdgeSensitivity)
         trackpadEdgeSensitivity = min(max(trackpadEdgeSensitivity, 0.5), 2.0)
+        take(.gazeCursorFollow, &gazeCursorFollow)
+        take(.gazeKeyboardFocusFollow, &gazeKeyboardFocusFollow)
+        take(.gazeLastCursorFollow, &gazeLastCursorFollow)
+        take(.gazeLastKeyboardFocusFollow, &gazeLastKeyboardFocusFollow)
+        take(.gazeRememberCursorPosition, &gazeRememberCursorPosition)
+        take(.gazeIslandFollowsCursor, &gazeIslandFollowsCursor)
+        take(.gazeCameraID, &gazeCameraID)
+        take(.gazeEyeBalance, &gazeEyeBalance)
+        gazeEyeBalance = min(max(gazeEyeBalance, 0), 1)
+        take(.gazeDwellMs, &gazeDwellMs)
+        gazeDwellMs = min(max(gazeDwellMs, 100), 600)
+        take(.gazeHysteresis, &gazeHysteresis)
+        gazeHysteresis = min(max(gazeHysteresis, 0.05), 0.35)
+        take(.gazeMouseGuardSeconds, &gazeMouseGuardSeconds)
+        gazeMouseGuardSeconds = min(max(gazeMouseGuardSeconds, 0), 3.0)
+        take(.gazeTypingGuardSeconds, &gazeTypingGuardSeconds)
+        gazeTypingGuardSeconds = min(max(gazeTypingGuardSeconds, 0), 5.0)
+        take(.gazeFps, &gazeFps)
+        take(.gazePauseInLowPowerMode, &gazePauseInLowPowerMode)
+        take(.gazeCalibration, &gazeCalibration)
         if let saved = try? c.decode(StoredShortcuts.self, forKey: .shortcuts) {
             shortcuts = saved.values
         }

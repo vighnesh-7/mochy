@@ -68,11 +68,14 @@ struct ExpandedIsland: View {
                 Spacer(minLength: 0)
             }
 
-            HStack(spacing: 2) {
+            HStack(spacing: 1) {
                 if !model.trimmedCustomCommand.isEmpty {
                     CustomCommandHeaderButton(command: model.trimmedCustomCommand) {
                         model.runCustomZshCommand()
                     }
+                }
+                GazeTrackingHeaderButton(active: model.isGazeTrackingActive) {
+                    model.toggleGazeTracking()
                 }
                 IslandIconButton(
                     symbol: model.prefs.alwaysShowNowPlaying ? "music.note" : "music.note.slash",
@@ -175,6 +178,39 @@ private struct CaffeineHeaderButton: View {
             active: caffeine.isActive,
             action: action
         )
+    }
+}
+
+private struct GazeTrackingHeaderButton: View {
+    private static let iconImage: NSImage? = {
+        guard let url = Bundle.main.url(forResource: "GazeTracking", withExtension: "png"),
+              let image = NSImage(contentsOf: url)
+        else { return nil }
+        image.isTemplate = true
+        return image
+    }()
+
+    let active: Bool
+    let action: () -> Void
+
+    var body: some View {
+        IslandHeaderButton(
+            label: active ? "Turn Off Gaze Tracking" : "Restore Gaze Tracking",
+            active: active,
+            action: action
+        ) {
+            if let iconImage = Self.iconImage {
+                Image(nsImage: iconImage)
+                    .renderingMode(.template)
+                    .resizable()
+                    .interpolation(.high)
+                    .aspectRatio(contentMode: .fit)
+                    .frame(width: 14, height: 14)
+            } else {
+                Image(systemName: active ? "eye.fill" : "eye.slash")
+                    .font(.system(size: 28 * 0.46, weight: .semibold))
+            }
+        }
     }
 }
 

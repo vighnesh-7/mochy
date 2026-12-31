@@ -50,7 +50,7 @@
 	<key>NSRemindersUsageDescription</key>
 	<string>Mochy lists reminders due today in its To-Do tab and lets you complete them.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>Mochy shows your camera in the Mirror tab so you can check how you look before a call. Nothing is recorded.</string>
+	<string>Mochy uses your camera locally for the Mirror tab and optional Gaze Tracking across displays. Frames stay in memory and are never saved or uploaded.</string>
 	<key>NSLocationUsageDescription</key>
 	<string>Mochy uses your approximate location for the Weather card.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
