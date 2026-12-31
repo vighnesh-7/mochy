@@ -39,16 +39,15 @@
 ## Highlights
 
 - **Hardware-Native Dynamic Island**: Sits inside the MacBook notch bezel or positions on notchless external monitors.
-- **Glanceable Live Activities**: Real-time audio visualizers and album artwork, Pomodoro timers, download, AirDrop, and file transfer progress, battery charging wattage, and Caffeine wake-locks.
-- **The Multi-Tool Shelf**: Drag files to the notch to park them. Convert image formats (JPEG, PNG, WebP, HEIC, TIFF, PDF), resize, or zip them with a single click, and hand them off directly to AirDrop.
-- **Instant Clipboard History**: Persistent, searchable clipboard with slot quick-pasting from keys 1 to 9, automatic URL recognition, tracking parameter scrubbing, and tactile sound effects.
+- **Live Activities**: Real-time audio visualizers and album artwork, Pomodoro timers, download, AirDrop, and file transfer progress, battery charging wattage, audio device connection, and Caffeine.
+- **Multi-Tool Shelf**: Drag files to the notch to park them. Convert image formats (JPEG, PNG, WebP, HEIC, TIFF, PDF), resize, or zip them with a single click, and hand them off directly to AirDrop.
+- **Clipboard History**: Persistent, searchable clipboard with slot quick-pasting from keys 1 to 9, automatic URL recognition, tracking parameter scrubbing, and tactile sound effects.
 - **Modular Bento Dashboard**: Personalize your Home tab with drag-and-reorder cards: Now Playing, Today Calendar, Quick Controls, To-Dos, and Battery Hardware Vitals.
 - **Idea Bin**: Rapid capture form for ideas, plain text input, image paste from clipboard. Add rating to ideas and save them for later.
-- **Dock Glass Accessories**: Standalone floating frosted-glass chips anchored beside the macOS Dock with customizable depth, offset, translucency, and light reflections.
 - **Trackpad Edge Controls**: Hold **Control (`⌃`)** and slide vertically along the extreme left or right edge of your Mac trackpad to smoothly adjust display **Brightness** and system **Volume** via Apple's native HUDs.
-- **Gaze Tracking**: Optional on-device webcam tracking (off by default) with independent **Cursor Follow** and **Keyboard Focus Follow** toggles across side-by-side displays, including wireless displays like SideScreen.
+- **Gaze Tracking**: Optional on-device webcam tracking (off by default) with **Cursor Follow** and **Keyboard Focus Follow** toggles across side-by-side displays, including wireless displays like SideScreen.
 - **100% Native**: Handcrafted in Swift, SwiftUI, AppKit, and Carbon HotKeys with zero web views, zero Electron bloat, instantaneous launch, and battery-friendly background idle states.
-- **Ultra-Low Energy Impact**: Engineered to stay at most under 5 units in macOS Activity Monitor over a 12-hour power sprint.
+- **Ultra-Low Energy Impact**: Engineered to stay at most under 5 units in macOS Activity Monitor over a 12-hour power sprint(With Gaze Tracking disabled).
 
 ---
 
@@ -66,7 +65,7 @@ When idle, Mochy rests quietly inside the camera housing. The moment an event oc
 | **Charging** | Displays live battery percentage and charging state alongside real-time wattage draw. |
 | **Caffeine** | Coffee cup indicator with countdown timer or indefinite wake-lock mode. |
 
-> Hover over the notch (or trigger **⌃⌥Space**) to expand the island into a spacious multi-panel workstation. Swipe up on your trackpad to collapse, or press **⎋ Esc**.
+> Hover over the notch (or trigger **⌃⌥Space**) to expand the island into a multi-panel workstation. Swipe up on your trackpad to collapse, or press **⎋ Esc**.
 
 <div align="center">
   <img src="docs/images/activity-media.png" alt="Now Playing Live Activity" width="760" />
@@ -108,51 +107,6 @@ Inside the **Shelf** tab, click any file context menu or action button to proces
 
 ---
 
-## Dock Accessories
-
-Mochy breaks beyond the notch with independent **Dock Accessories**, frosted-glass floating chips that anchor cleanly beside your macOS Dock.
-
-<div align="center">
-  <img src="docs/images/dock.png" alt="Dock Accessories" width="820" />
-</div>
-
-- **Companion Chips**: Keep quick access to **To-Do** and **Clipboard History** right next to your dock icons without cluttering your system dock.
-- **Precision Positioning**: Customize horizontal offset and vertical depth to align cleanly with any monitor setup.
-- **Glass & Material Tuning**: Adjust glass transparency, light sheen reflection, and icon scale to match the macOS desktop.
-- **Quick Toggle**: Toggle all dock chips on or off anytime with the dock icon shortcut on the island header or in Settings.
-
----
-
-## Trackpad Edge Controls
-
-Adjust display brightness and system audio without reaching for function keys by sliding vertically along the outer edges of your MacBook trackpad or Magic Trackpad:
-
-- **Control-Gated Activation**: Press and hold **Control (`⌃`)**, then drag up or down on either extreme side edge (configurable option to omit the modifier if desired).
-- **Swappable Left / Right Mapping**: Defaults to **Left Edge → Brightness** and **Right Edge → Volume**, with paired toggles in Settings so changing one side automatically swaps the other.
-- **Smooth HUD & Pointer Freeze**: Drives smooth proportional adjustments with Apple's native system HUD while freezing pointer drift during the drag and releasing immediately on lift or key release.
-- **Live Edge Width Preview & Haptics**: Tune active edge zone width (`2%–16%`) with a live visual trackpad preview, adjust drag sensitivity (`0.5×–2.0×`), and toggle Force Touch vibrational detents.
-
----
-
-## Gaze Tracking
-
-Move your pointer or keyboard focus between side-by-side displays (including wireless Android displays via **SideScreen**) using your Mac's webcam and Apple's Vision framework — **100% on-device and off by default**:
-
-- **Independent Toggles**: Turn **Cursor Follow Eye** and **Keyboard Focus Follow Eye** on or off separately to suit your workflow.
-- **Quick Island Toggle**: A header button right next to **Now Playing** turns both modes off in one click (stopping the camera immediately) and restores your exact previous mode(s) when toggled back on.
-- **Battery-Aware Pipeline**: Two-stage Vision tracking (head yaw every frame, pupil landmarks near the display boundary) at `6 / 10 / 15 fps` automatically pauses when only one display is connected, on sleep/screen lock, in Low Power Mode, or while the **Mirror** tab is open.
-- **SideScreen-Safe Calibration & Guards**: 2-second per-display dot calibration saved by display role and UUID, configurable dwell delay, hysteresis, mouse idle guard, typing pause guard, and an option for whether the notch island follows the cursor across displays.
-
----
-
-## Tactile Sound Design
-
-Mochy incorporates an auditory feedback system that makes everyday interactions feel responsive and tactile. Choose custom sounds for clipboard copy events, to-do task additions, and completion:
-
-`Pop` • `Click` • `Bubble` • `Chime` • `Glass` • `Bell` • `Note` • `Water Drop` • `Cash`
-
----
-
 ## Global Key Shortcuts
 
 Mochy utilizes system-level Carbon hotkeys that work reliably regardless of the focused application. Rebind any shortcut in **Settings › Key Shortcuts**:
@@ -172,11 +126,11 @@ Mochy provides a native preferences interface organized into clear sections:
 </div>
 
 - **General**: Launch at login, menu bar icon mode, multi-display pointer following.
-- **Island**: Hover trigger delay, mouse exit delay, idle collapse timers, screen assignment (All, Built-in, Main, External), and screenshot visibility.
+- **Island**: Hover trigger delay, mouse exit delay, idle collapse timers and screenshot visibility.
 - **Appearance**: Translucency profiles, panel width and height dimensions, pill scale, ear padding, and custom cursor styling.
 - **Live Activities**: Granular toggles for Now Playing, Pomodoro, Downloads, Charging, Caffeine, and Bluetooth Device Connection Notifications.
-- **Trackpad**: Live edge-width preview (`2%–16%`), swapped left/right Brightness & Volume mapping, `Control` gating, cursor freeze, sensitivity, and haptic detents.
-- **Gaze Tracking**: Independent Cursor Follow & Keyboard Focus Follow toggles, island-follows-cursor toggle, guided calibration, camera picker, anti-jitter guards, FPS & Low Power Mode pause, and Camera/Accessibility permission status.
+- **Trackpad**: Live edge-width preview , swapped left/right Brightness & Volume mapping, `Control` gating, cursor freeze, sensitivity, and haptic detents.
+- **Gaze Tracking**: Independent Cursor Follow & Keyboard Focus Follow toggles, island-follows-cursor toggle, guided calibration, camera picker, FPS & Low Power Mode pause, and Camera permission status.
 - **Media Allowlist**: Control which website domains can project into the Dynamic Island (such as `youtube.com` or `x.com`).
 - **Shelf Automation**: Ingest screenshots automatically, save downloads to shelf, and configure auto-clean retention windows.
 - **Clipboard & Privacy**: Clipboard history limits, persistence across reboots, password manager exclusion, and automated tracking URL cleaner.
