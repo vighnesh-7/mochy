@@ -38,7 +38,7 @@ private final class GazeFrameProcessor: NSObject, AVCaptureVideoDataOutputSample
     let videoQueue = DispatchQueue(label: "mochy.gaze.video", qos: .utility)
 
     var onFacingChanged: (@Sendable (String) -> Void)?
-    var onKeyboardFocusNeeded: (@Sendable (GazeDisplayInfo) -> Void)?
+    var onKeyboardFocusNeeded: (@Sendable (GazeDisplayInfo, Int) -> Void)?
 
     private struct State {
         var config = GazeTrackingConfig()
@@ -49,6 +49,9 @@ private final class GazeFrameProcessor: NSObject, AVCaptureVideoDataOutputSample
         var hysteresis = 3.0
         var gaze: Int?
         var keyboardSwitchedTo: Int?
+        var keyboardInFlight = false
+        var keyboardAttempts = 0
+        var lastKeyboardAttempt = 0.0
         var candidate: Int?
         var candidateSince = 0.0
         var lastFrame = 0.0
@@ -92,6 +95,21 @@ private final class GazeFrameProcessor: NSObject, AVCaptureVideoDataOutputSample
             self.state.candidate = nil
             self.state.gaze = nil
             self.state.keyboardSwitchedTo = nil
+            self.state.keyboardInFlight = false
+            self.state.keyboardAttempts = 0
+        }
+    }
+
+    func confirmKeyboardFocus(targetIndex: Int, succeeded: Bool, stopRetrying: Bool = false) {
+        videoQueue.async {
+            self.state.keyboardInFlight = false
+            if succeeded {
+                self.state.keyboardSwitchedTo = targetIndex
+                self.state.keyboardAttempts = 0
+            } else if stopRetrying {
+                self.state.keyboardSwitchedTo = targetIndex
+                self.state.keyboardAttempts = 0
+            }
         }
     }
 
@@ -246,6 +264,8 @@ private final class GazeFrameProcessor: NSObject, AVCaptureVideoDataOutputSample
         let targetDisplay = state.displays[target]
         if state.gaze != target {
             state.gaze = target
+            state.keyboardAttempts = 0
+            state.keyboardInFlight = false
             onFacingChanged?(targetDisplay.name)
         }
 
@@ -263,11 +283,16 @@ private final class GazeFrameProcessor: NSObject, AVCaptureVideoDataOutputSample
 
         if cfg.keyboardFollow,
            state.keyboardSwitchedTo != target,
+           !state.keyboardInFlight,
+           state.keyboardAttempts < 3,
+           now - state.lastKeyboardAttempt >= 0.35,
            keyboardIdleSeconds() >= cfg.typingGuardSeconds,
            mouseIdle >= min(cfg.mouseGuardSeconds, 0.8)
         {
-            state.keyboardSwitchedTo = target
-            onKeyboardFocusNeeded?(targetDisplay)
+            state.keyboardInFlight = true
+            state.keyboardAttempts += 1
+            state.lastKeyboardAttempt = now
+            onKeyboardFocusNeeded?(targetDisplay, target)
         }
     }
 }
@@ -310,9 +335,9 @@ final class GazeFocusService: ObservableObject {
                 }
             }
         }
-        processor.onKeyboardFocusNeeded = { [weak self] display in
+        processor.onKeyboardFocusNeeded = { [weak self] display, targetIndex in
             DispatchQueue.main.async {
-                self?.focusWindow(on: display)
+                self?.focusWindow(on: display, targetIndex: targetIndex)
             }
         }
         refreshCameras()
@@ -536,7 +561,7 @@ final class GazeFocusService: ObservableObject {
         })
         observers.append(ws.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] note in
             MainActor.assumeIsolated {
-                guard let self, self.config.keyboardFollow,
+                guard let self, self.config.anyEnabled,
                       let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
                 else { return }
                 self.recordActivatedApp(app)
@@ -806,9 +831,18 @@ final class GazeFocusService: ObservableObject {
         }
     }
 
-    private func focusWindow(on display: GazeDisplayInfo) {
-        guard AXIsProcessTrusted() else { return }
-        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return }
+    private func focusWindow(on display: GazeDisplayInfo, targetIndex: Int) {
+        let trusted = AXIsProcessTrusted()
+        accessibilityTrusted = trusted
+        guard trusted else {
+            statusText = "Accessibility permission needed for Keyboard Focus"
+            processor.confirmKeyboardFocus(targetIndex: targetIndex, succeeded: false, stopRetrying: true)
+            return
+        }
+        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else {
+            processor.confirmKeyboardFocus(targetIndex: targetIndex, succeeded: false)
+            return
+        }
 
         let systemOwners: Set<String> = [
             "Dock", "Mochy", "SideScreen", "Control Center", "Control Centre",
@@ -826,7 +860,7 @@ final class GazeFocusService: ObservableObject {
             let alpha = (window[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 1
             guard alpha >= 0.05 else { return nil }
             let rect = CGRect(x: b["X"] ?? 0, y: b["Y"] ?? 0, width: b["Width"] ?? 0, height: b["Height"] ?? 0)
-            guard rect.width >= 120, rect.height >= 80 else { return nil }
+            guard rect.width >= 160, rect.height >= 120 else { return nil }
             let overlap = Self.overlapArea(rect, display.bounds)
             guard overlap >= rect.width * rect.height * 0.4 else { return nil }
             return (pid, rect, overlap)
@@ -834,51 +868,100 @@ final class GazeFocusService: ObservableObject {
 
         let target: (pid: pid_t, rect: CGRect)?
         if let last = lastActiveAppByDisplay[display.key],
-           let match = candidates.first(where: { $0.pid == last.pid })
+           let bestForLast = candidates.filter({ $0.pid == last.pid }).max(by: { $0.area < $1.area })
         {
-            target = (match.pid, match.rect)
+            target = (bestForLast.pid, bestForLast.rect)
         } else if let biggest = candidates.max(by: { $0.area < $1.area }) {
             target = (biggest.pid, biggest.rect)
         } else {
             target = nil
         }
 
-        guard let target, let app = NSRunningApplication(processIdentifier: target.pid) else { return }
+        guard let target, let app = NSRunningApplication(processIdentifier: target.pid) else {
+            processor.confirmKeyboardFocus(targetIndex: targetIndex, succeeded: false)
+            return
+        }
 
-        // Raise the specific window on the target display (supports same-app dual-monitor windows) without synthetic clicks.
         let appAX = AXUIElementCreateApplication(target.pid)
-        var windowsRef: CFTypeRef?
-        if AXUIElementCopyAttributeValue(appAX, kAXWindowsAttribute as CFString, &windowsRef) == .success,
-           let axWindows = windowsRef as? [AXUIElement]
-        {
-            var bestWindow: AXUIElement?
-            var bestOverlap: CGFloat = 0
-            for win in axWindows {
-                var posRef: CFTypeRef?
-                var sizeRef: CFTypeRef?
-                guard AXUIElementCopyAttributeValue(win, kAXPositionAttribute as CFString, &posRef) == .success,
-                      AXUIElementCopyAttributeValue(win, kAXSizeAttribute as CFString, &sizeRef) == .success,
-                      let posVal = posRef, let sizeVal = sizeRef
-                else { continue }
-                var origin = CGPoint.zero
-                var size = CGSize.zero
-                AXValueGetValue(posVal as! AXValue, .cgPoint, &origin)
-                AXValueGetValue(sizeVal as! AXValue, .cgSize, &size)
-                let rect = CGRect(origin: origin, size: size)
-                let overlap = Self.overlapArea(rect, display.bounds)
-                if overlap > bestOverlap {
-                    bestOverlap = overlap
-                    bestWindow = win
+
+        // 1) Activate the owning app first via AX frontmost + NSRunningApplication so macOS 14+ grants focus reliably.
+        AXUIElementSetAttributeValue(appAX, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
+        app.activate()
+
+        // 2) Locate and focus the specific window occupying the target display (supports Electron/full-screen/dual-monitor apps).
+        let targetWindow = bestAXWindow(for: appAX, on: display)
+        if let targetWindow {
+            raiseWindow(targetWindow, in: appAX)
+        }
+
+        // 3) Verify after a brief settle period that macOS actually transferred frontmost & window focus; retry once if needed.
+        let pid = target.pid
+        let displayKey = display.key
+        let rect = target.rect
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 100_000_000)
+            guard let self else { return }
+
+            var focusedOK = NSWorkspace.shared.frontmostApplication?.processIdentifier == pid
+            if !focusedOK {
+                AXUIElementSetAttributeValue(appAX, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
+                app.activate()
+                if let win = self.bestAXWindow(for: appAX, on: display) {
+                    self.raiseWindow(win, in: appAX)
+                }
+                try? await Task.sleep(nanoseconds: 80_000_000)
+                focusedOK = NSWorkspace.shared.frontmostApplication?.processIdentifier == pid
+            } else if let win = self.bestAXWindow(for: appAX, on: display) {
+                // Re-assert target window if same-app activation brought a window on the other screen to the front.
+                var focusedRef: CFTypeRef?
+                if AXUIElementCopyAttributeValue(appAX, kAXFocusedWindowAttribute as CFString, &focusedRef) != .success
+                    || (focusedRef.map { !CFEqual($0, win) } ?? true)
+                {
+                    self.raiseWindow(win, in: appAX)
                 }
             }
-            if let bestWindow {
-                AXUIElementSetAttributeValue(bestWindow, kAXMainAttribute as CFString, kCFBooleanTrue)
-                AXUIElementSetAttributeValue(appAX, kAXFocusedWindowAttribute as CFString, bestWindow)
-                AXUIElementPerformAction(bestWindow, kAXRaiseAction as CFString)
+
+            if focusedOK {
+                self.lastActiveAppByDisplay[displayKey] = (pid: pid, bounds: rect)
+            }
+            self.processor.confirmKeyboardFocus(targetIndex: targetIndex, succeeded: focusedOK)
+        }
+    }
+
+    private func bestAXWindow(for appAX: AXUIElement, on display: GazeDisplayInfo) -> AXUIElement? {
+        var windowsRef: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(appAX, kAXWindowsAttribute as CFString, &windowsRef) == .success,
+              let axWindows = windowsRef as? [AXUIElement]
+        else { return nil }
+
+        var bestWindow: AXUIElement?
+        var bestOverlap: CGFloat = 0
+        for win in axWindows {
+            var posRef: CFTypeRef?
+            var sizeRef: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(win, kAXPositionAttribute as CFString, &posRef) == .success,
+                  AXUIElementCopyAttributeValue(win, kAXSizeAttribute as CFString, &sizeRef) == .success,
+                  let posVal = posRef, let sizeVal = sizeRef
+            else { continue }
+            var origin = CGPoint.zero
+            var size = CGSize.zero
+            AXValueGetValue(posVal as! AXValue, .cgPoint, &origin)
+            AXValueGetValue(sizeVal as! AXValue, .cgSize, &size)
+            guard size.width >= 160, size.height >= 120 else { continue }
+            let rect = CGRect(origin: origin, size: size)
+            let overlap = Self.overlapArea(rect, display.bounds)
+            if overlap > bestOverlap {
+                bestOverlap = overlap
+                bestWindow = win
             }
         }
-        app.activate()
-        lastActiveAppByDisplay[display.key] = (pid: target.pid, bounds: target.rect)
+        return bestWindow
+    }
+
+    private func raiseWindow(_ win: AXUIElement, in appAX: AXUIElement) {
+        AXUIElementSetAttributeValue(win, kAXMainAttribute as CFString, kCFBooleanTrue)
+        AXUIElementSetAttributeValue(appAX, kAXFocusedWindowAttribute as CFString, win)
+        AXUIElementPerformAction(win, kAXRaiseAction as CFString)
     }
 
     private static func overlapArea(_ a: CGRect, _ b: CGRect) -> CGFloat {

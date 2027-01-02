@@ -21,7 +21,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .home: "Home Layout"
         case .tabs: "Island Order"
         case .dock: "Dock Shortcuts"
-        case .trackpad: "Trackpad"
+        case .trackpad: "Edge HUDs"
         case .gazeTracking: "Gaze Tracking"
         case .nowPlaying: "Now Playing"
         case .calendar: "Calendar"
@@ -1327,21 +1327,21 @@ private struct TrackpadPane: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Trackpad Edge HUD Controls")
                             .font(.headline)
-                        Text("Hold Control (⌃) and slide up or down along either extreme edge of your trackpad to adjust Brightness and Volume.")
+                        Text("Hold Option (⌥) and slide up or down along either extreme edge of your trackpad to adjust Brightness and Volume.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
                 }
                 .padding(.vertical, 2)
                 Toggle("Enable Trackpad Edge Controls", isOn: $model.prefs.trackpadEdgeControls)
-                Toggle("Require Holding Control Key (⌃)", isOn: $model.prefs.trackpadEdgeRequireControl)
+                Toggle("Require Holding Option Key (⌥)", isOn: $model.prefs.trackpadEdgeRequireControl)
                     .disabled(!model.prefs.trackpadEdgeControls)
                 Toggle("Vibrational Feedback When Adjusting", isOn: $model.prefs.trackpadEdgeHaptics)
                     .disabled(!model.prefs.trackpadEdgeControls)
                 Toggle("Freeze Cursor During Edge Drag", isOn: $model.prefs.trackpadEdgeFreezeCursor)
                     .disabled(!model.prefs.trackpadEdgeControls)
             } footer: {
-                Text("Holding Control before touching a trackpad edge prevents accidental triggers during normal scrolling or pointing and freezes the pointer cleanly.")
+                Text("Holding Option before touching a trackpad edge prevents accidental triggers during normal scrolling or pointing and freezes the pointer cleanly.")
             }
 
             Section("Edge Tuning") {

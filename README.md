@@ -44,7 +44,7 @@
 - **Clipboard History**: Persistent, searchable clipboard with slot quick-pasting from keys 1 to 9, automatic URL recognition, tracking parameter scrubbing, and tactile sound effects.
 - **Modular Bento Dashboard**: Personalize your Home tab with drag-and-reorder cards: Now Playing, Today Calendar, Quick Controls, To-Dos, and Battery Hardware Vitals.
 - **Idea Bin**: Rapid capture form for ideas, plain text input, image paste from clipboard. Add rating to ideas and save them for later.
-- **Trackpad Edge Controls**: Hold **Control (`⌃`)** and slide vertically along the extreme left or right edge of your Mac trackpad to smoothly adjust display **Brightness** and system **Volume** via Apple's native HUDs.
+- **Trackpad Edge Controls**: Hold **Option (`⌥`)** and slide vertically along the extreme left or right edge of your Mac trackpad to smoothly adjust display **Brightness** and system **Volume** via Apple's native HUDs.
 - **Gaze Tracking**: Optional on-device webcam tracking (off by default) with **Cursor Follow** and **Keyboard Focus Follow** toggles across side-by-side displays, including wireless displays like SideScreen.
 - **100% Native**: Handcrafted in Swift, SwiftUI, AppKit, and Carbon HotKeys with zero web views, zero Electron bloat, instantaneous launch, and battery-friendly background idle states.
 - **Ultra-Low Energy Impact**: Engineered to stay at most under 5 units in macOS Activity Monitor over a 12-hour power sprint(With Gaze Tracking disabled).
@@ -184,7 +184,7 @@ The `build.sh` script:
 
 ## Limitations
 
-- **Hardware Controls**: CPU/GPU core temperatures, custom fan curves, charge limiting, and external DDC monitor brightness are outside of Mochy scope.
+- **Hardware Controls**: CPU/GPU core temperatures, charge limiting, custom HUDs, and external DDC monitor brightness are outside of Mochy scope.
 - **Media Remote Entitlements**: Under macOS 15+, web browser media requires allowlisting the specific domain in Mochy settings for Dynamic Island projection.
 
 ---

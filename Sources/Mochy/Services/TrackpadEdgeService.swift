@@ -150,8 +150,8 @@ private final class TrackpadEdgeEngine: @unchecked Sendable {
 
         let flags = CGEventSource.flagsState(.combinedSessionState)
         if cfg.requireControl {
-            let validModifiers = flags.contains(.maskControl)
-                && flags.intersection([.maskCommand, .maskAlternate, .maskShift]).isEmpty
+            let validModifiers = flags.contains(.maskAlternate)
+                && flags.intersection([.maskCommand, .maskControl, .maskShift]).isEmpty
             if !validModifiers {
                 endActiveSessionIfNeeded()
                 return
@@ -472,10 +472,10 @@ final class TrackpadEdgeService {
     private func installObservers() {
         removeMonitors()
 
-        // Release cursor freeze immediately if Control is lifted or a click occurs anywhere.
+        // Release cursor freeze immediately if Option is lifted or a click occurs anywhere.
         if let globalFlags = NSEvent.addGlobalMonitorForEvents(matching: [.flagsChanged, .leftMouseDown, .rightMouseDown], handler: { event in
             MainActor.assumeIsolated {
-                if event.type != .flagsChanged || !event.modifierFlags.contains(.control) {
+                if event.type != .flagsChanged || !event.modifierFlags.contains(.option) {
                     TrackpadEdgeEngine.shared.forceEnd()
                 }
             }
@@ -483,7 +483,7 @@ final class TrackpadEdgeService {
 
         if let localFlags = NSEvent.addLocalMonitorForEvents(matching: [.flagsChanged, .leftMouseDown, .rightMouseDown], handler: { event in
             MainActor.assumeIsolated {
-                if event.type != .flagsChanged || !event.modifierFlags.contains(.control) {
+                if event.type != .flagsChanged || !event.modifierFlags.contains(.option) {
                     TrackpadEdgeEngine.shared.forceEnd()
                 }
             }
